@@ -1,0 +1,668 @@
+/* Цвета панели. Зарегистрированы, чтобы фон плавно перетекал при смене трека */
+@property --ymml-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1b1b20;
+}
+@property --ymml-glow-a {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #34343d;
+}
+@property --ymml-glow-b {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2a2a33;
+}
+@property --ymml-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f5f5f5;
+}
+
+/* Кнопка в панели плеера */
+/* Родная кнопка текста без подписки неактивна: её место занимает кнопка мода */
+html[data-ymml-own-button] section[data-test-id="PLAYERBAR_DESKTOP"] button[data-test-id="PLAYERBAR_DESKTOP_SYNC_LYRICS_BUTTON"] {
+  display: none !important;
+}
+
+.ymml-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  cursor: pointer;
+  transition:
+    opacity 0.2s ease,
+    background-color 0.25s ease,
+    color 0.25s ease,
+    transform 0.2s ease;
+}
+
+.ymml-trigger:hover {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.18);
+}
+
+.ymml-trigger:active {
+  transform: scale(0.9);
+}
+
+.ymml-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.ymml-trigger[aria-pressed="true"] {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.28);
+}
+
+.ymml-trigger svg {
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+
+/* Панель текста */
+.ymml-root {
+  --ymml-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ymml-fs: clamp(1.6rem, 2.8vw, 2.4rem);
+  --ymml-blur: 1;
+
+  position: fixed;
+  z-index: 250;
+  left: var(--ymml-l, 0px);
+  top: var(--ymml-t, 0px);
+  right: var(--ymml-r, 0px);
+  bottom: var(--ymml-b, 80px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--ymml-base);
+  color: #fff;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(18px) scale(0.985);
+  transition:
+    opacity 0.3s ease,
+    transform 0.5s var(--ymml-ease),
+    visibility 0s linear 0.5s,
+    --ymml-base 1.2s ease,
+    --ymml-glow-a 1.2s ease,
+    --ymml-glow-b 1.2s ease,
+    --ymml-accent 1.2s ease;
+}
+
+.ymml-root[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--ymml-ease),
+    visibility 0s,
+    --ymml-base 1.2s ease,
+    --ymml-glow-a 1.2s ease,
+    --ymml-glow-b 1.2s ease,
+    --ymml-accent 1.2s ease;
+}
+
+.ymml-root[data-size="s"] {
+  --ymml-fs: clamp(1.25rem, 2vw, 1.75rem);
+}
+
+.ymml-root[data-size="l"] {
+  --ymml-fs: clamp(2rem, 3.6vw, 3.1rem);
+}
+
+.ymml-root[data-blur="false"] {
+  --ymml-blur: 0;
+}
+
+/* Фон: цвет альбома, два медленно плавающих пятна света и затемнение */
+.ymml-bg,
+.ymml-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ymml-bg {
+  z-index: 0;
+  overflow: hidden;
+}
+
+.ymml-bg::before,
+.ymml-bg::after {
+  content: "";
+  position: absolute;
+  width: 95%;
+  height: 95%;
+  border-radius: 50%;
+}
+
+.ymml-bg::before {
+  left: -25%;
+  top: -35%;
+  background: radial-gradient(closest-side, var(--ymml-glow-a), transparent);
+  animation: ymml-drift-a 24s ease-in-out infinite alternate;
+}
+
+.ymml-bg::after {
+  right: -30%;
+  bottom: -40%;
+  background: radial-gradient(closest-side, var(--ymml-glow-b), transparent);
+  animation: ymml-drift-b 30s ease-in-out infinite alternate;
+}
+
+.ymml-root:not([data-open="true"]) .ymml-bg::before,
+.ymml-root:not([data-open="true"]) .ymml-bg::after {
+  animation-play-state: paused;
+}
+
+.ymml-scrim {
+  z-index: 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.38));
+}
+
+@keyframes ymml-drift-a {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(14%, 10%, 0) scale(1.15);
+  }
+}
+
+@keyframes ymml-drift-b {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+  to {
+    transform: translate3d(-12%, -14%, 0) scale(0.95);
+  }
+}
+
+/* Шапка */
+.ymml-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 24px 12px;
+}
+
+.ymml-cover {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ymml-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.ymml-title,
+.ymml-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ymml-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.ymml-artist {
+  margin-top: 2px;
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.ymml-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ymml-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ymml-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ymml-btn:active {
+  transform: scale(0.92);
+}
+
+.ymml-btn:focus-visible {
+  outline: 2px solid var(--ymml-accent);
+  outline-offset: 2px;
+}
+
+.ymml-btn svg {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+.ymml-offset {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ymml-offset .ymml-btn {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+}
+
+.ymml-offset .ymml-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.ymml-offset-value {
+  min-width: 56px;
+  text-align: center;
+  opacity: 0.85;
+}
+
+/* Текст */
+.ymml-scroll {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 48px, #000 calc(100% - 72px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 48px, #000 calc(100% - 72px), transparent 100%);
+  transition: opacity 0.35s ease;
+}
+
+.ymml-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.ymml-scroll.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ymml-lines {
+  box-sizing: border-box;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+.ymml-line {
+  --ymml-d: 6;
+
+  margin: 0;
+  padding: 8px 0;
+  font-size: var(--ymml-fs);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+  color: #fff;
+  cursor: pointer;
+  opacity: max(0.16, calc(0.62 - var(--ymml-d) * 0.12));
+  filter: blur(calc(var(--ymml-d) * var(--ymml-blur) * 0.5px));
+  transform: scale(0.9);
+  transform-origin: left center;
+  transition:
+    transform 0.55s var(--ymml-ease),
+    opacity 0.45s ease,
+    filter 0.45s ease,
+    text-shadow 0.45s ease;
+}
+
+.ymml-line:hover {
+  opacity: max(0.8, calc(0.62 - var(--ymml-d) * 0.12));
+  filter: none;
+}
+
+.ymml-line.is-active {
+  opacity: 1;
+  filter: none;
+  transform: scale(1);
+  text-shadow: 0 0 28px color-mix(in srgb, var(--ymml-accent) 40%, transparent);
+  /* Строка проявляется быстро, чтобы первое слово было видно в момент, когда его поют.
+     Уходит строка по-прежнему плавно: для ухода действует переход из правила .ymml-line */
+  transition:
+    transform 0.3s var(--ymml-ease),
+    opacity 0.14s ease-out,
+    filter 0.14s ease-out,
+    text-shadow 0.3s ease;
+}
+
+.ymml-line.is-gap {
+  padding: 14px 0;
+}
+
+.ymml-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32em;
+  height: 1em;
+}
+
+.ymml-dots i {
+  width: 0.46em;
+  height: 0.46em;
+  border-radius: 50%;
+  background: var(--ymml-accent);
+  opacity: 0.28;
+}
+
+.ymml-line.is-active .ymml-dots {
+  animation: ymml-breathe 3.2s ease-in-out infinite;
+}
+
+.ymml-line.is-active .ymml-dots i:nth-child(1) {
+  opacity: calc(0.28 + 0.72 * clamp(0, var(--ymml-gp, 0) * 3, 1));
+}
+
+.ymml-line.is-active .ymml-dots i:nth-child(2) {
+  opacity: calc(0.28 + 0.72 * clamp(0, var(--ymml-gp, 0) * 3 - 1, 1));
+}
+
+.ymml-line.is-active .ymml-dots i:nth-child(3) {
+  opacity: calc(0.28 + 0.72 * clamp(0, var(--ymml-gp, 0) * 3 - 2, 1));
+}
+
+@keyframes ymml-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+/* Текст без синхронизации */
+.ymml-line.is-plain {
+  padding: 2px 0;
+  font-size: calc(var(--ymml-fs) * 0.62);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  opacity: 0.92;
+  filter: none;
+  transform: none;
+  cursor: default;
+}
+
+.ymml-line.is-plain:hover {
+  opacity: 0.92;
+}
+
+.ymml-line.is-blank {
+  height: 1em;
+  padding: 0;
+}
+
+/* Сообщения и загрузка */
+.ymml-state {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 96px 32px 72px;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--ymml-ease),
+    visibility 0s linear 0.35s;
+}
+
+.ymml-state.is-shown {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--ymml-ease),
+    visibility 0s;
+}
+
+.ymml-state-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.ymml-state-hint {
+  max-width: 420px;
+  font-size: 14px;
+  line-height: 1.45;
+  opacity: 0.65;
+}
+
+.ymml-pill {
+  height: 44px;
+  margin-top: 8px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ymml-accent);
+  color: #111;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.ymml-pill:active {
+  transform: scale(0.94);
+}
+
+.ymml-pill:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.ymml-pill[hidden] {
+  display: none;
+}
+
+.ymml-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(480px, 80%);
+  margin-bottom: 8px;
+}
+
+.ymml-skeleton[hidden] {
+  display: none;
+}
+
+.ymml-skeleton i {
+  display: block;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  animation: ymml-pulse 1.5s ease-in-out infinite;
+}
+
+.ymml-skeleton i:nth-child(1) {
+  width: 72%;
+}
+.ymml-skeleton i:nth-child(2) {
+  width: 94%;
+  animation-delay: 0.15s;
+}
+.ymml-skeleton i:nth-child(3) {
+  width: 58%;
+  animation-delay: 0.3s;
+}
+.ymml-skeleton i:nth-child(4) {
+  width: 84%;
+  animation-delay: 0.45s;
+}
+.ymml-skeleton i:nth-child(5) {
+  width: 66%;
+  animation-delay: 0.6s;
+}
+
+@keyframes ymml-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Возврат к текущей строке после ручной прокрутки */
+.ymml-follow {
+  position: absolute;
+  right: 24px;
+  bottom: 52px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition:
+    opacity 0.25s ease,
+    transform 0.4s var(--ymml-ease),
+    visibility 0s linear 0.25s;
+}
+
+.ymml-follow.is-shown {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.25s ease,
+    transform 0.4s var(--ymml-ease),
+    visibility 0s;
+}
+
+.ymml-follow svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Подвал */
+.ymml-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 24px 14px;
+  font-size: 12px;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ymml-root,
+  .ymml-root[data-open="true"] {
+    transform: none;
+    transition:
+      opacity 0.15s linear,
+      visibility 0s;
+  }
+
+  .ymml-bg::before,
+  .ymml-bg::after,
+  .ymml-line.is-active .ymml-dots,
+  .ymml-skeleton i {
+    animation: none;
+  }
+
+  .ymml-line {
+    transition: none;
+  }
+
+  .ymml-state,
+  .ymml-state.is-shown,
+  .ymml-follow,
+  .ymml-follow.is-shown {
+    transform: none;
+  }
+}
+
+/* Текст без таймкодов: время строк примерное, поэтому фокус шире и мягче - соседние строки тоже читаются */
+.ymml-root[data-approx="true"] .ymml-line {
+  opacity: max(0.3, calc(0.85 - var(--ymml-d) * 0.14));
+  filter: blur(calc(max(0, var(--ymml-d) - 2) * var(--ymml-blur) * 0.4px));
+}
+
+.ymml-root[data-approx="true"] .ymml-line.is-active {
+  opacity: 1;
+  filter: none;
+  text-shadow: none;
+}
+
+.ymml-root[data-approx="true"] .ymml-line:not(.is-gap) {
+  cursor: copy;
+}

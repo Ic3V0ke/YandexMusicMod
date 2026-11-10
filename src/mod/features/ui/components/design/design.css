@@ -1,0 +1,680 @@
+/* Общий стиль мода: тёмные карточки, янтарный акцент, крупные заголовки шрифтом Яндекс Музыки.
+   Тот же язык, что у панели статистики. Классы с префиксом ymd- */
+
+:root {
+  --ymd-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ymd-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ymd-heading: var(--ym-font-heading, "YSMusic Headline"), "YS Text", sans-serif;
+  --ymd-amber: #f3a43b;
+}
+
+.ymd-heading {
+  font-family: var(--ymd-heading);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* ===================== Кнопки в навигации Яндекс Музыки ===================== */
+
+.ymd-nav-btn {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  color: var(--ym-controls-color-primary-text-enabled_variant, currentColor);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  isolation: isolate;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease,
+    box-shadow 0.3s ease,
+    scale 0.35s var(--ymd-spring);
+}
+
+/* Янтарная подложка открытой кнопки проявляется слева направо */
+.ymd-nav-btn::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgb(243 164 59 / 32%), rgb(243 164 59 / 12%));
+  box-shadow: inset 0 0 0 1px rgb(243 164 59 / 30%);
+  clip-path: inset(0 100% 0 0 round 12px);
+  transition: clip-path 0.45s var(--ymd-ease);
+}
+
+.ymd-nav-btn:hover {
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.ymd-nav-btn:active {
+  scale: 0.97;
+}
+
+.ymd-nav-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgb(243 164 59 / 70%);
+}
+
+.ymd-nav-btn[data-open="true"] {
+  border-color: transparent;
+  box-shadow: 0 10px 28px -14px rgb(243 164 59 / 65%);
+}
+
+.ymd-nav-btn[data-open="true"]::before {
+  clip-path: inset(0 0 0 0 round 12px);
+}
+
+.ymd-nav-btn[data-open="true"] .trigger-text {
+  color: var(--ymd-amber-text, #ffbe5c);
+}
+
+aside[class*="Navbar_root_collapsed"] .ymd-nav-btn {
+  width: 44px;
+  justify-content: center;
+  padding: 0;
+}
+
+.ymd-nav-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  overflow: visible;
+}
+
+/* Статистика: столбики. При наведении поднимаются по очереди, во время музыки тихо пляшут */
+.ymd-stats-icon path {
+  fill: none;
+  stroke: var(--ymd-amber);
+  stroke-width: 2.7;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.ymd-nav-btn:hover .ymd-stats-icon path {
+  animation: ymd-bar-hop 0.55s var(--ymd-spring) both;
+  animation-delay: calc(var(--n, 0) * 70ms);
+}
+
+.ymd-nav-btn[data-playing="true"]:not(:hover) .ymd-stats-icon path {
+  animation: ymd-bar-eq 1.2s ease-in-out infinite;
+  animation-delay: calc(var(--n, 0) * -0.42s);
+}
+
+/* Меню: ползунки. Ручки разъезжаются при наведении и остаются так, пока меню открыто */
+.ymd-menu-rail {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.ymd-menu-knob {
+  fill: var(--ymd-amber);
+  transition: translate 0.5s var(--ymd-spring);
+}
+
+.ymd-nav-btn:hover .ymd-menu-knob-a,
+.ymd-nav-btn[data-open="true"] .ymd-menu-knob-a {
+  translate: 7px 0;
+}
+
+.ymd-nav-btn:hover .ymd-menu-knob-b,
+.ymd-nav-btn[data-open="true"] .ymd-menu-knob-b {
+  translate: -7px 0;
+}
+
+@keyframes ymd-bar-hop {
+  0% {
+    scale: 1 1;
+  }
+  40% {
+    scale: 1 0.45;
+  }
+  75% {
+    scale: 1 1.12;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+@keyframes ymd-bar-eq {
+  0%,
+  100% {
+    scale: 1 1;
+  }
+  50% {
+    scale: 1 0.55;
+  }
+}
+
+/* ===================== Меню мода ===================== */
+
+.ymd-sheet {
+  background:
+    radial-gradient(90% 40% at 0% 0%, rgb(243 164 59 / 9%), transparent 70%),
+    radial-gradient(80% 40% at 100% 100%, rgb(70 100 150 / 10%), transparent 70%),
+    var(--background) !important;
+}
+
+/* Плёночное зерно, как в статистике. В светлой теме не нужно */
+.dark .ymd-sheet::before,
+.ym-dark-theme .ymd-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  opacity: 0.08;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.ymd-sheet > * {
+  position: relative;
+  z-index: 1;
+}
+
+.ymd-sheet-head {
+  animation: ymd-rise 0.6s 0.05s var(--ymd-ease) both;
+}
+
+.ymd-sheet-title {
+  color: var(--ymd-cream, var(--foreground));
+  font-family: var(--ymd-heading);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.ymd-sheet-title i {
+  display: inline-block;
+  color: var(--ymd-amber);
+  font-style: normal;
+  transform-origin: 50% 85%;
+  animation: ymd-dot-drop 0.9s 0.35s var(--ymd-spring) both;
+}
+
+.ymd-version {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid rgb(243 164 59 / 55%);
+  border-radius: 999px;
+  background: rgb(243 164 59 / 8%);
+  color: var(--ymd-amber-text, #ffbe5c);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ymd-icon-btn {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  color: var(--foreground);
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color 0.25s ease,
+    background-color 0.25s ease,
+    scale 0.35s var(--ymd-spring);
+}
+
+.ymd-icon-btn:hover {
+  border-color: color-mix(in srgb, var(--foreground) 22%, transparent);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+.ymd-icon-btn:active {
+  scale: 0.92;
+}
+
+.ymd-icon-btn:focus-visible {
+  border-color: var(--ymd-amber);
+}
+
+.ymd-icon-btn svg {
+  transition: rotate 0.45s var(--ymd-spring);
+}
+
+.ymd-icon-btn:hover svg {
+  rotate: -10deg;
+}
+
+/* Разделы появляются по очереди при открытии меню */
+.ymd-cascade > * {
+  animation: ymd-rise 0.6s var(--ymd-ease) both;
+  animation-delay: 0.6s;
+}
+
+.ymd-cascade > :nth-child(1) {
+  animation-delay: 0.100s;
+}
+
+.ymd-cascade > :nth-child(2) {
+  animation-delay: 0.135s;
+}
+
+.ymd-cascade > :nth-child(3) {
+  animation-delay: 0.170s;
+}
+
+.ymd-cascade > :nth-child(4) {
+  animation-delay: 0.205s;
+}
+
+.ymd-cascade > :nth-child(5) {
+  animation-delay: 0.240s;
+}
+
+.ymd-cascade > :nth-child(6) {
+  animation-delay: 0.275s;
+}
+
+.ymd-cascade > :nth-child(7) {
+  animation-delay: 0.310s;
+}
+
+.ymd-cascade > :nth-child(8) {
+  animation-delay: 0.345s;
+}
+
+.ymd-cascade > :nth-child(9) {
+  animation-delay: 0.380s;
+}
+
+.ymd-cascade > :nth-child(10) {
+  animation-delay: 0.415s;
+}
+
+.ymd-cascade > :nth-child(11) {
+  animation-delay: 0.450s;
+}
+
+.ymd-cascade > :nth-child(12) {
+  animation-delay: 0.485s;
+}
+
+.ymd-cascade > :nth-child(13) {
+  animation-delay: 0.520s;
+}
+
+.ymd-cascade > :nth-child(14) {
+  animation-delay: 0.555s;
+}
+
+/* ===================== Раздел меню ===================== */
+
+.ymd-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--foreground) 3%, transparent), transparent 60%), var(--card);
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.4s ease;
+}
+
+.ymd-card:hover {
+  border-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+
+.ymd-card:has(> [data-state="open"]) {
+  border-color: rgb(243 164 59 / 32%);
+  background:
+    radial-gradient(110% 70% at 0% 0%, rgb(243 164 59 / 8%), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--foreground) 3%, transparent), transparent 60%),
+    var(--card);
+  box-shadow: 0 18px 40px -28px rgb(243 164 59 / 45%);
+}
+
+.ymd-card-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 68px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px 12px 12px;
+  border-radius: 16px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.ymd-card-trigger:focus-visible {
+  box-shadow: inset 0 0 0 2px rgb(243 164 59 / 70%);
+}
+
+.ymd-card-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgb(243 164 59 / 26%), rgb(243 164 59 / 8%));
+  box-shadow: inset 0 0 0 1px rgb(243 164 59 / 18%);
+  color: var(--ymd-amber);
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease,
+    box-shadow 0.3s ease,
+    rotate 0.5s var(--ymd-spring),
+    scale 0.5s var(--ymd-spring);
+}
+
+.ymd-card-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.ymd-card-trigger:hover .ymd-card-icon {
+  rotate: -7deg;
+  scale: 1.06;
+}
+
+.ymd-card-trigger[data-state="open"] .ymd-card-icon {
+  background: var(--ymd-amber);
+  box-shadow: 0 8px 22px -8px rgb(243 164 59 / 75%);
+  color: #1d1307;
+  animation: ymd-pop 0.5s var(--ymd-spring);
+}
+
+.ymd-card-badge {
+  display: inline-flex;
+  height: 24px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid rgb(243 164 59 / 45%);
+  border-radius: 999px;
+  background: rgb(243 164 59 / 8%);
+  color: var(--ymd-amber-text, #ffbe5c);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ymd-card-chevron {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  transition:
+    rotate 0.5s var(--ymd-spring),
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+
+.ymd-card-trigger[data-state="open"] .ymd-card-chevron {
+  rotate: 180deg;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+/* Содержимое раскрытого раздела появляется по очереди */
+.ymd-card-body > :not(:only-child),
+.ymd-card-body > :only-child > * {
+  animation: ymd-rise 0.45s var(--ymd-ease) both;
+}
+
+.ymd-card-body > :nth-child(2),
+.ymd-card-body > :only-child > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.ymd-card-body > :nth-child(3),
+.ymd-card-body > :only-child > :nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.ymd-card-body > :nth-child(4),
+.ymd-card-body > :only-child > :nth-child(4) {
+  animation-delay: 0.12s;
+}
+
+.ymd-card-body > :nth-child(n + 5),
+.ymd-card-body > :only-child > :nth-child(n + 5) {
+  animation-delay: 0.16s;
+}
+
+/* ===================== Переключатель ===================== */
+
+.ymd-switch {
+  position: relative;
+  display: inline-flex;
+  width: 46px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  padding: 3px;
+  border: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.ymd-switch[data-state="checked"] {
+  background: var(--ymd-amber);
+  box-shadow: 0 6px 18px -6px rgb(243 164 59 / 70%);
+}
+
+.ymd-switch:focus-visible {
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px rgb(243 164 59 / 70%);
+}
+
+.ymd-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ymd-switch-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 30%);
+  transition:
+    translate 0.45s var(--ymd-spring),
+    width 0.25s var(--ymd-ease);
+}
+
+.ymd-switch[data-state="checked"] .ymd-switch-thumb {
+  translate: 20px 0;
+}
+
+/* Нажатие сплющивает бегунок в сторону хода */
+.ymd-switch:active:not(:disabled) .ymd-switch-thumb {
+  width: 25px;
+}
+
+.ymd-switch[data-state="checked"]:active:not(:disabled) .ymd-switch-thumb {
+  translate: 15px 0;
+}
+
+/* ===================== Выбор варианта ===================== */
+
+.ymd-seg {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.ymd-seg-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 9px;
+  background: linear-gradient(90deg, rgb(243 164 59 / 32%), rgb(243 164 59 / 14%));
+  box-shadow:
+    inset 0 0 0 1px rgb(243 164 59 / 25%),
+    0 6px 16px -8px rgb(243 164 59 / 60%);
+  transition:
+    transform 0.45s cubic-bezier(0.3, 1.32, 0.5, 1),
+    width 0.45s cubic-bezier(0.3, 1.32, 0.5, 1);
+}
+
+.ymd-seg-option {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  height: 34px;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: color 0.25s ease;
+}
+
+.ymd-seg-option:hover {
+  color: var(--foreground);
+}
+
+.ymd-seg-option:focus-visible {
+  box-shadow: inset 0 0 0 2px rgb(243 164 59 / 60%);
+}
+
+.ymd-seg-option[aria-pressed="true"],
+.ymd-seg-option[aria-selected="true"] {
+  color: var(--ymd-amber-text, #ffbe5c);
+}
+
+.ymd-seg-option[data-hop="true"] {
+  animation: ymd-hop 0.45s var(--ymd-spring);
+}
+
+/* ===================== Ползунок ===================== */
+
+.ymd-slider-range {
+  background: linear-gradient(90deg, rgb(243 164 59 / 60%), var(--ymd-amber));
+}
+
+.ymd-slider-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 3px solid var(--ymd-amber);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+  cursor: grab;
+  outline: none;
+  transition:
+    scale 0.35s var(--ymd-spring),
+    box-shadow 0.25s ease;
+}
+
+.ymd-slider-thumb:hover,
+.ymd-slider-thumb:focus-visible {
+  box-shadow:
+    0 0 0 6px rgb(243 164 59 / 18%),
+    0 2px 8px rgb(0 0 0 / 30%);
+}
+
+.ymd-slider-thumb:active {
+  scale: 1.15;
+  cursor: grabbing;
+}
+
+/* ===================== Анимации ===================== */
+
+@keyframes ymd-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+@keyframes ymd-pop {
+  0% {
+    scale: 0.8;
+  }
+  60% {
+    scale: 1.1;
+    rotate: -6deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+@keyframes ymd-hop {
+  40% {
+    translate: 0 -2px;
+    scale: 1.04;
+  }
+}
+
+@keyframes ymd-dot-drop {
+  0% {
+    opacity: 0;
+    translate: 0 -24px;
+  }
+  60% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1.25 0.75;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="ymd-"],
+  [class*="ymd-"]::before,
+  [class*="ymd-"] * {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

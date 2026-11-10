@@ -1,0 +1,115 @@
+/*
+ * Анимации интерфейса оригинального приложения.
+ * Всё включается только атрибутом html[data-ymm-anim="soft|full"], который ставит app-animations.ts.
+ * Анимируем только opacity, transform, scale и translate. Размеры и позиции не трогаем.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ymm-anim] {
+    --ymm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ymm-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    /* множитель длительности: на уровне «Мягко» всё короче и спокойнее */
+    --ymm-k: 1;
+    --ymm-icon-rotate: -28deg;
+  }
+
+  html[data-ymm-anim="soft"] {
+    --ymm-k: 0.7;
+    --ymm-icon-rotate: -10deg;
+  }
+
+  /* Кнопка play/pause: иконка «выпрыгивает» при каждой смене состояния */
+  @keyframes ymm-icon-pop-a {
+    0% {
+      opacity: 0;
+      transform: scale(0.55) rotate(var(--ymm-icon-rotate));
+    }
+    60% {
+      opacity: 1;
+      transform: scale(1.12) rotate(4deg);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* Копия с другим именем: если React не пересоздаёт svg, смена имени всё равно перезапустит анимацию */
+  @keyframes ymm-icon-pop-b {
+    0% {
+      opacity: 0;
+      transform: scale(0.55) rotate(var(--ymm-icon-rotate));
+    }
+    60% {
+      opacity: 1;
+      transform: scale(1.12) rotate(4deg);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  html[data-ymm-anim]
+    :is(section[data-test-id="PLAYERBAR_DESKTOP"], div[data-test-id="FULLSCREEN_PLAYER_MODAL"])
+    button[data-test-id="PLAY_BUTTON"]
+    svg {
+    animation: ymm-icon-pop-a calc(0.38s * var(--ymm-k)) var(--ymm-spring) backwards;
+  }
+
+  html[data-ymm-anim]
+    :is(section[data-test-id="PLAYERBAR_DESKTOP"], div[data-test-id="FULLSCREEN_PLAYER_MODAL"])
+    button[data-test-id="PAUSE_BUTTON"]
+    svg {
+    animation: ymm-icon-pop-b calc(0.38s * var(--ymm-k)) var(--ymm-spring) backwards;
+  }
+
+  /* Панель плеера плавно перекрашивается при смене трека */
+  html[data-ymm-anim] section[data-test-id="PLAYERBAR_DESKTOP"] {
+    transition: background-color calc(0.7s * var(--ymm-k)) ease;
+  }
+
+  /* Сердечко лайка в плеере (только «Эффектно») */
+  @keyframes ymm-heart {
+    0% {
+      transform: scale(0.6);
+    }
+    50% {
+      transform: scale(1.3);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  html[data-ymm-anim="full"]
+    :is(section[data-test-id="PLAYERBAR_DESKTOP"], div[data-test-id="FULLSCREEN_PLAYER_MODAL"])
+    button[data-test-id="LIKE_BUTTON"]
+    svg {
+    animation: ymm-heart calc(0.4s * var(--ymm-k)) var(--ymm-spring) backwards;
+  }
+
+  /* Карточки альбомов, плейлистов и треков слегка вырастают при наведении (только «Эффектно»).
+     Используем отдельное свойство scale, чтобы не затирать transform самого приложения. */
+  html[data-ymm-anim="full"]
+    :is(
+      [class*="AlbumCard_coverBlock__"],
+      [class*="PlaylistCard_coverBlock__"],
+      [class*="TrackCard_coverBlock__"]
+    ) {
+    transition: scale 0.28s var(--ymm-ease-out);
+  }
+
+  html[data-ymm-anim="full"]
+    :is(
+      [class*="AlbumCard_coverBlock__"],
+      [class*="PlaylistCard_coverBlock__"],
+      [class*="TrackCard_coverBlock__"]
+    ):hover {
+    scale: 1.03;
+  }
+
+  /* Строки треков: фон наведения появляется плавно */
+  html[data-ymm-anim="full"] [class*="CommonTrack_root__"] {
+    transition: background-color 0.18s ease;
+  }
+}

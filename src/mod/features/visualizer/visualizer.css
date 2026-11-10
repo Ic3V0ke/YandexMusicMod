@@ -1,0 +1,115 @@
+/* Волны частот на «Моей волне» и живая кнопка плея */
+
+.ymv-canvas {
+  position: absolute;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  animation: ymv-in 1.2s ease 0.2s forwards;
+  transition: opacity 0.5s ease;
+}
+
+/* Приложение прячет свою анимацию, когда раскрывает большую карточку: прячемся вместе с ней */
+[class*="VibePage_bigCardPanel_opened"] .ymv-canvas {
+  opacity: 0 !important;
+  animation: none;
+}
+
+@keyframes ymv-in {
+  to {
+    opacity: 1;
+  }
+}
+
+/* ===================== Кнопка плея ===================== */
+
+@property --ymv-pop {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --ymv-press {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* Бочка подталкивает кнопку изнутри, нажатие сжимает, смена плей/пауза отыгрывается пружиной */
+button[data-ymv="on"] {
+  scale: calc(var(--ymv-pop) * var(--ymv-press) * (1 + var(--ymv-kick, 0) * 0.075));
+  transition:
+    --ymv-press 0.5s cubic-bezier(0.34, 1.7, 0.64, 1),
+    transform var(--ym-duration-transition, 0.2s),
+    background-color var(--ym-duration-transition, 0.2s),
+    opacity var(--ym-duration-transition, 0.2s),
+    backdrop-filter var(--ym-duration-transition, 0.2s);
+}
+
+button[data-ymv="on"]:active {
+  --ymv-press: 0.86;
+  transition-duration: 0.1s;
+}
+
+button[data-ymv="on"][data-ymv-flip="a"] {
+  animation: ymv-pop-a 0.7s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+button[data-ymv="on"][data-ymv-flip="b"] {
+  animation: ymv-pop-b 0.7s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+button[data-ymv="on"][data-ymv-flip="a"] svg {
+  animation: ymv-icon-a 0.55s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+button[data-ymv="on"][data-ymv-flip="b"] svg {
+  animation: ymv-icon-b 0.55s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+@keyframes ymv-pop-a {
+  0% {
+    --ymv-pop: 0.8;
+  }
+  40% {
+    --ymv-pop: 1.16;
+  }
+  70% {
+    --ymv-pop: 0.96;
+  }
+  100% {
+    --ymv-pop: 1;
+  }
+}
+
+@keyframes ymv-pop-b {
+  0% {
+    --ymv-pop: 0.8;
+  }
+  40% {
+    --ymv-pop: 1.16;
+  }
+  70% {
+    --ymv-pop: 0.96;
+  }
+  100% {
+    --ymv-pop: 1;
+  }
+}
+
+@keyframes ymv-icon-a {
+  from {
+    opacity: 0;
+    rotate: -100deg;
+    scale: 0.3;
+  }
+}
+
+@keyframes ymv-icon-b {
+  from {
+    opacity: 0;
+    rotate: -100deg;
+    scale: 0.3;
+  }
+}

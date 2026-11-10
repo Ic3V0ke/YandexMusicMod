@@ -1,0 +1,126 @@
+/* ===================== Подсветка по словам ===================== */
+
+/* По словам скачет мячик-попрыгунчик (ball.ts): слово загорается в момент, когда мячик на него
+   приземляется, и пружинит под ним. Никаких бегущих заливок: ещё не спетое слово приглушено,
+   звучащее ярко светится, спетое остаётся белым и плавно остывает.
+   Свечение окрашено в цвет обложки (--ymml-accent), у слов со сценой - в цвет сцены */
+
+.ymml-root {
+  --ymw-glow: 0.5;
+}
+
+.ymml-root[data-fx="calm"] {
+  --ymw-glow: 0.32;
+}
+
+.ymml-root[data-fx="wild"] {
+  --ymw-glow: 0.75;
+}
+
+/* В режиме слов свечение рисуют сами слова, а не строка */
+.ymml-root[data-words="true"] .ymml-line.is-active {
+  text-shadow: none;
+}
+
+.ymw {
+  --glow: var(--ymml-accent, #ffffff);
+
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+  /* Пружинит от низа букв, как будто стоит на строке */
+  transform-origin: 50% 88%;
+  /* Спетое слово остывает медленно */
+  transition:
+    color 0.3s ease,
+    text-shadow 0.9s ease-out;
+}
+
+.ymw.is-adlib {
+  font-size: 0.72em;
+  font-style: italic;
+  font-weight: 600;
+}
+
+/* Активная строка: ещё не спетые слова приглушены, спетые белые с мягким свечением */
+.ymml-line.is-active .ymw {
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.ymml-line.is-active .ymw.is-on {
+  color: #fff;
+  text-shadow:
+    0 0 0.4em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 55%), transparent),
+    0 0 1.2em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 22%), transparent);
+}
+
+/* Звучащее слово - то, на котором стоит мячик: загорается мгновенно */
+.ymml-line.is-active .ymw.is-cur {
+  color: color-mix(in srgb, #fff 88%, var(--glow));
+  text-shadow:
+    0 0 0.3em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 140%), transparent),
+    0 0 0.9em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 90%), transparent),
+    0 0 2em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 40%), transparent);
+  transition:
+    color 0.06s linear,
+    text-shadow 0.06s linear;
+}
+
+/* Громкие слова (капс, восклицание) светятся сильнее */
+.ymml-line.is-active .ymw.is-loud.is-cur {
+  text-shadow:
+    0 0 0.35em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 170%), transparent),
+    0 0 1.1em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 110%), transparent),
+    0 0 2.4em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 55%), transparent);
+}
+
+/* Слово, к которому появилась картинка, светится её цветом */
+.ymml-line.is-active .ymw.is-scene.is-on {
+  color: color-mix(in srgb, #fff 68%, var(--glow));
+  text-shadow:
+    0 0 0.4em color-mix(in srgb, var(--glow) 90%, transparent),
+    0 0 1.3em color-mix(in srgb, var(--glow) 50%, transparent);
+}
+
+/* Холст со сценами лежит под текстом */
+.ymml-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.ymml-root[data-scenes="false"] .ymml-stage,
+.ymml-root:not([data-open="true"]) .ymml-stage {
+  opacity: 0;
+}
+
+.ymml-root[data-narrow="true"] .ymml-stage {
+  opacity: 0.6;
+}
+
+/* Мячик лежит над текстом */
+.ymml-ball {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.ymml-root[data-words="false"] .ymml-ball,
+.ymml-root[data-approx="true"] .ymml-ball,
+.ymml-root:not([data-open="true"]) .ymml-ball {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ymw {
+    transition: none;
+  }
+
+  .ymml-stage,
+  .ymml-ball {
+    display: none;
+  }
+}

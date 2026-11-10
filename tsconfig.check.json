@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["./src/mod/**/*.ts", "./src/mod/**/*.tsx", "./src/types/**/*.ts"],
+  "exclude": ["./src/mod/dist/**"]
+}
