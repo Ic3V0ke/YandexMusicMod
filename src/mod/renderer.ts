@@ -9,6 +9,12 @@ initFetchInterceptor();
 // Инициализация мода на разблокировку плюса
 import "./features/plus-unlocker";
 
+// Инициализация совместного прослушивания и сетевых подключений
+import "./features/listen-together";
+
+// Инициализация проверки и установки обновлений мода
+import "./features/updates";
+
 // Инициализация интерфейса мода
 import "./features/ui/index";
 

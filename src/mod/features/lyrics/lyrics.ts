@@ -5,6 +5,7 @@ import { LyricsPanel, TRIGGER_ICON, injectStyles, type PanelSettings, type Panel
 import { NEUTRAL_PALETTE, paletteFromCover, paletteFromHex } from "./palette";
 import { onPlaybackHint } from "./playback";
 import { resolveLyrics } from "./provider";
+import { alignTranslation, isTranslatable, resolveBestTranslation } from "./translation";
 import { SOURCE_NAMES } from "./sources/types";
 import { coverUrl, getTrackSignature, readTrackInfo, type TrackInfo, type TrackReadResult } from "./track";
 
@@ -12,7 +13,8 @@ const BUTTON_ID = "yandex-music-mod-lyrics-button";
 const PLAYER_SELECTOR = 'section[data-test-id="PLAYERBAR_DESKTOP"]';
 const NATIVE_LYRICS_BUTTON = `${PLAYER_SELECTOR} button[data-test-id="PLAYERBAR_DESKTOP_SYNC_LYRICS_BUTTON"]`;
 const BAR_META_CONTAINER = `${PLAYER_SELECTOR} [class*="PlayerBarDesktop"][class*="_meta__"]`;
-const VIBE_CONTEXT_MENU_BUTTON = 'section[data-test-id="VIBE_PLAYERBAR"] button[data-test-id="VIBE_CONTEXT_MENU_BUTTON"]';
+const VIBE_CONTEXT_MENU_BUTTON =
+  'section[data-test-id="VIBE_PLAYERBAR"] button[data-test-id="VIBE_CONTEXT_MENU_BUTTON"]';
 
 type Settings = PanelSettings & { enabled: boolean };
 
@@ -40,6 +42,129 @@ let readTimer = 0;
 let idleTicks = 0;
 // Текст без таймкодов, показанный с примерным временем строк
 let approxState: { trackId: string; lines: string[]; durationMs: number; anchors: Anchor[] } | null = null;
+let originalView: PanelView | null = null;
+let translatedView: PanelView | null = null;
+let translationToken = 0;
+let translationBusy = false;
+let translationActive = false;
+let translationUrl = "";
+
+function resetTranslation() {
+  ++translationToken;
+  originalView = translatedView = null;
+  translationBusy = translationActive = false;
+  translationUrl = "";
+  translationProvider = "Genius";
+  panel?.setTranslationControl({ available: false });
+}
+
+let translationProvider: "Genius" | "Google" | "Bing" = "Genius";
+
+function translationKind(): string {
+  return translationProvider === "Genius" ? "Перевод людей" : "Автоперевод";
+}
+
+function translationSource(): string {
+  return translationProvider === "Genius" ? "Genius · русский перевод" : `${translationProvider} · автоперевод`;
+}
+
+function translationLinkLabel(): string {
+  return translationProvider === "Genius" ? "Перевод на Genius ↗" : `Открыть ${translationProvider} Translate ↗`;
+}
+
+function translationStatus(synced: boolean): string {
+  return `${translationKind()} · ${synced ? "с ритмом оригинала" : "строки не удалось синхронизировать"}`;
+}
+
+function canTranslate(view: PanelView | null): boolean {
+  return (
+    !!view &&
+    (view.type === "synced" || view.type === "plain") &&
+    isTranslatable(view.type === "synced" ? view.lines.map((line) => line.text) : view.lines)
+  );
+}
+
+async function toggleTranslation() {
+  const instance = panel;
+  const track = currentTrack;
+  const original = originalView;
+  if (!instance || !track || !original || !canTranslate(original)) return;
+  if (translationBusy || translationActive) {
+    ++translationToken;
+    translationBusy = translationActive = false;
+    instance.setView(original);
+    instance.setTranslationControl({ available: true });
+    return;
+  }
+  if (translatedView) {
+    translationActive = true;
+    instance.setView(translatedView);
+    instance.setTranslationControl({
+      available: true,
+      active: true,
+      url: translationUrl,
+      sourceLabel: translationLinkLabel(),
+      message: translationStatus(translatedView.type === "synced"),
+    });
+    return;
+  }
+  const token = ++translationToken;
+  translationBusy = true;
+  instance.setTranslationControl({
+    available: true,
+    busy: true,
+    message: "Ищем готовый перевод или переводим автоматически… Оригинал продолжает играть",
+  });
+  try {
+    const sourceLines =
+      original.type === "synced"
+        ? original.lines.map((line) => line.text)
+        : original.type === "plain"
+          ? original.lines
+          : [];
+    const translation = await resolveBestTranslation(track, sourceLines);
+    if (token !== translationToken || currentTrack?.id !== track.id) return;
+    translationBusy = false;
+    if (!translation) {
+      instance.setTranslationControl({
+        available: true,
+        message: "Не удалось получить перевод этой версии. Можно попробовать ещё раз",
+      });
+      return;
+    }
+    translationProvider = translation.provider ?? "Genius";
+    const synced =
+      original.type === "synced" && !original.approximate
+        ? alignTranslation(original.lines, translation, track.durationSec * 1000)
+        : null;
+    translatedView = synced
+      ? { type: "synced", lines: synced, source: translationSource(), translated: true }
+      : {
+          type: "plain",
+          lines: translation.russian,
+          source: translationSource(),
+          note: "Для этого перевода не удалось надёжно перенести время строк",
+        };
+    translationUrl = translation.url;
+    translationActive = true;
+    instance.setView(translatedView);
+    instance.setTranslationControl({
+      available: true,
+      active: true,
+      url: translation.url,
+      sourceLabel: translationLinkLabel(),
+      message: translationStatus(!!synced),
+    });
+  } catch (error) {
+    if (token !== translationToken) return;
+    translationBusy = false;
+    console.warn("[lyrics] Не удалось получить перевод", error);
+    instance.setTranslationControl({
+      available: true,
+      message: "Не удалось загрузить перевод. Проверьте интернет и нажмите ещё раз",
+    });
+  }
+}
 
 function panelSettings(): PanelSettings {
   return {
@@ -125,6 +250,9 @@ function getPanel() {
     panel = new LyricsPanel(
       {
         onClose: () => closePanel(),
+        onTranslate: () => {
+          void toggleTranslation();
+        },
         onRetry: () => {
           if (currentTrack) loadLyrics(currentTrack, true);
         },
@@ -212,6 +340,11 @@ function ensureButton() {
 // Текущий трек
 
 function applyTrackResult(result: TrackReadResult) {
+  if (result.status !== "ok" || currentTrack?.id !== result.track.id) {
+    ++loadToken;
+    approxState = null;
+    resetTranslation();
+  }
   if (result.status === "ok") {
     trackStatus = "ok";
     if (currentTrack?.id !== result.track.id) {
@@ -273,8 +406,17 @@ function entryToView(entry: CacheEntry, track: TrackInfo): PanelView {
   approxState = null;
 
   if (entry.kind === "synced" && entry.lrc) {
-    const lines = parseLrc(entry.lrc);
-    if (lines.length > 0) return { type: "synced", lines, source, note: "Текст синхронизирован со временем трека" };
+    const lines = parseLrc(entry.lrc).map((line) => ({
+      ...line,
+      wordTimes: entry.wordLevel ? line.wordTimes : undefined,
+    }));
+    if (lines.length > 0)
+      return {
+        type: "synced",
+        lines,
+        source,
+        note: "Текст синхронизирован со временем трека",
+      };
   }
 
   if ((entry.kind === "synced" || entry.kind === "plain") && entry.plain) {
@@ -300,7 +442,7 @@ function entryToView(entry: CacheEntry, track: TrackInfo): PanelView {
   return {
     type: "message",
     title: "Текст не найден",
-    hint: "Его пока нет ни в LRCLIB, ни в Deezer, NetEase и Genius. Можно попробовать позже",
+    hint: "Его пока нет ни в Яндексе, LRCLIB, Deezer, Musixmatch, NetEase, QQ Music, Kugou и Genius. Можно попробовать позже",
     retry: true,
   };
 }
@@ -310,6 +452,7 @@ async function loadLyrics(track: TrackInfo, force: boolean) {
   if (!instance) return;
 
   const token = ++loadToken;
+  resetTranslation();
   viewKey = track.id;
 
   instance.setHeader({
@@ -333,7 +476,10 @@ async function loadLyrics(track: TrackInfo, force: boolean) {
     const entry = await resolveLyrics(track, { force });
     clearTimeout(loadingTimer);
     if (token !== loadToken) return;
-    instance.setView(entryToView(entry, track));
+    const view = entryToView(entry, track);
+    originalView = view;
+    instance.setView(view);
+    instance.setTranslationControl({ available: canTranslate(view) });
   } catch (error) {
     clearTimeout(loadingTimer);
     if (token !== loadToken) return;
@@ -382,7 +528,6 @@ function start() {
   window.yandexMusicMod.onStorageChanged((key: string, value: unknown) => {
     if (key.startsWith("lyrics/")) applyKey(key, value);
   });
-
   loadSettings().then(() => {
     onSettingsChanged();
     tick();

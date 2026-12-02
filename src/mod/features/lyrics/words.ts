@@ -37,9 +37,38 @@ const SUNG_SHARE = 1;
 const MAX_STRETCH = 2.4;
 const LAST_LINE_MS = 6000;
 const MAX_LINE_MS = 15000;
+const LOCAL_TEMPO_RADIUS = 2;
 
-const VOWEL_GROUPS = /[aeiouyаеёиоуыэюяіїєөүұә]+/g;
+const VOWEL_GROUPS = /[aeiouy]+/g;
+const CYRILLIC_VOWELS = /[аеёиоуыэюяіїєөүұә]/g;
+const CYRILLIC = /[а-яёіїєөүұә]/i;
 const LETTERS = /[^\p{L}\p{N}]+/gu;
+const SHORT_RUSSIAN_WORDS = new Set([
+  "а",
+  "бы",
+  "в",
+  "во",
+  "до",
+  "же",
+  "за",
+  "и",
+  "из",
+  "к",
+  "ли",
+  "мы",
+  "на",
+  "не",
+  "но",
+  "о",
+  "об",
+  "от",
+  "по",
+  "с",
+  "со",
+  "ты",
+  "у",
+  "я",
+]);
 
 /** Слово без знаков, в нижнем регистре и с "е" вместо "ё". По нему подбираются эффекты */
 export function normalizeWord(word: string): string {
@@ -52,10 +81,29 @@ export function countSyllables(word: string): number {
   // Числа произносятся долго: "2024" - это несколько слов
   if (/^\d+$/.test(core)) return Math.min(6, core.length + 1);
 
+  if (CYRILLIC.test(core)) {
+    const parts = word
+      .toLowerCase()
+      .replace(/ё/g, "е")
+      .split(/[-‐‑‒–—]/);
+    const vowels = parts.map((part) => part.match(CYRILLIC_VOWELS)?.length ?? 0);
+    // В певчих повторах "а-а-а" и "м-м-м" каждый отделённый дефисом кусок звучит отдельно
+    const count = parts.length > 1 ? vowels.reduce((sum, count) => sum + Math.max(1, count), 0) : (vowels[0] ?? 0);
+    return Math.max(1, count);
+  }
+
   let count = core.match(VOWEL_GROUPS)?.length ?? 0;
-  // Немая "e" в английском: make, fire, time
-  if (count > 1 && /^[a-z]+$/.test(core) && /[^aeiouy]e$/.test(core)) count--;
+  // Немая "e" в английском: make, fire, time. В little и table конечное -le даёт отдельный слог
+  if (count > 1 && /^[a-z]+$/.test(core) && /[^aeiouy]e$/.test(core) && !/[^aeiouy]le$/.test(core)) count--;
   return Math.max(1, count);
+}
+
+/** Вес слова при переносе ритма: короткие русские служебные слова обычно не занимают целую ноту */
+export function timingWeight(word: string): number {
+  const syllables = Math.max(1, countSyllables(word));
+  const core = normalizeWord(word);
+  if (CYRILLIC.test(core) && SHORT_RUSSIAN_WORDS.has(core)) return Math.min(syllables, core.length <= 2 ? 0.45 : 0.65);
+  return syllables;
 }
 
 type Token = { text: string; adlib: boolean; pauseAfter: number };
@@ -93,7 +141,8 @@ function exactTiming(line: LyricLine, lineEnd: number): TimedLine | null {
 
   const words: WordTiming[] = items.map((item, index) => {
     const next = items[index + 1]?.t ?? lineEnd;
-    const end = item.end && item.end > item.t ? item.end : Math.max(item.t + MIN_WORD_MS, next);
+    const fallbackEnd = Math.max(item.t + 1, next);
+    const end = item.end && item.end > item.t ? item.end : fallbackEnd;
     return {
       text: item.text,
       start: item.t,
@@ -106,22 +155,22 @@ function exactTiming(line: LyricLine, lineEnd: number): TimedLine | null {
   return { words, exact: true };
 }
 
-/**
- * Время каждого слова строки.
- * nextStart - начало следующей строки или конец трека; null, если неизвестно
- */
-export function timeLine(line: LyricLine, nextStart: number | null): TimedLine {
+type LineEstimate = { timed: TimedLine; span: number; totalWeight: number };
+
+function estimateLine(line: LyricLine, nextStart: number | null, tempoHint?: number): LineEstimate {
   const available = Math.min(MAX_LINE_MS, Math.max(400, (nextStart ?? line.t + LAST_LINE_MS) - line.t));
   const lineEnd = line.t + available;
 
   const exact = exactTiming(line, lineEnd);
-  if (exact) return exact;
+  if (exact) return { timed: exact, span: 0, totalWeight: 0 };
 
   const tokens = tokenize(line.text);
-  if (tokens.length === 0) return { words: [], exact: false };
+  if (tokens.length === 0) return { timed: { words: [], exact: false }, span: 0, totalWeight: 0 };
 
   const syllables = tokens.map((token) => Math.max(1, countSyllables(token.text)));
-  const weights = syllables.map((count, index) => count + (index === tokens.length - 1 ? LAST_WORD_HOLD : 0));
+  const weights = tokens.map(
+    (token, index) => timingWeight(token.text) + (index === tokens.length - 1 ? LAST_WORD_HOLD : 0),
+  );
   // Последняя пауза не нужна: после строки и так тишина до следующей
   const pauses = tokens.map((token, index) => (index < tokens.length - 1 ? token.pauseAfter : 0));
   const totalWeight = weights.reduce((a, b) => a + b, 0) + pauses.reduce((a, b) => a + b, 0);
@@ -130,11 +179,11 @@ export function timeLine(line: LyricLine, nextStart: number | null): TimedLine {
   const leadIn = Math.min(LEAD_IN_MS, available * 0.06);
   const room = available - leadIn;
 
-  // Сколько времени строка реально поётся. Певец обычно заполняет почти всё время до следующей строки,
-  // но если после строки проигрыш, растягивать её на весь проигрыш нельзя
   const natural = totalWeight * SYLLABLE_MS;
   const sung = room * SUNG_SHARE;
-  const span = natural >= sung ? sung : Math.min(sung, natural * MAX_STRETCH, natural + (sung - natural) * 0.8);
+  const preferred = tempoHint === undefined ? natural + (sung - natural) * 0.8 : totalWeight * tempoHint;
+  // Темп соседних строк сглаживает случайные провалы, но слова никогда не выходят на следующую строку
+  const span = Math.min(sung, natural * MAX_STRETCH, Math.max(Math.min(natural, sung), preferred));
   const unit = span / totalWeight;
 
   const words: WordTiming[] = [];
@@ -142,11 +191,47 @@ export function timeLine(line: LyricLine, nextStart: number | null): TimedLine {
   tokens.forEach((token, index) => {
     const duration = weights[index]! * unit;
     const start = cursor;
-    // Небольшой зазор между словами, чтобы подсветка "переступала" со слова на слово
-    const end = start + Math.max(MIN_WORD_MS, duration * 0.94);
+    // Минимальная длительность не должна накрывать начало следующего быстрого слова
+    const end = Math.min(start + duration, start + Math.max(MIN_WORD_MS, duration * 0.94));
     words.push({ text: token.text, start, end, adlib: token.adlib, syllables: syllables[index]! });
     cursor += duration + pauses[index]! * unit;
   });
 
-  return { words, exact: false };
+  return { timed: { words, exact: false }, span, totalWeight };
+}
+
+/**
+ * Время каждого слова строки.
+ * nextStart - начало следующей строки или конец трека; null, если неизвестно
+ */
+export function timeLine(line: LyricLine, nextStart: number | null): TimedLine {
+  return estimateLine(line, nextStart).timed;
+}
+
+/** Раскладка всего текста: темп оценивается по соседним строкам внутри одной вокальной части */
+export function timeLines(lines: LyricLine[], durationMs: number): TimedLine[] {
+  const nextStarts = lines.map((line, index) => lines[index + 1]?.t ?? (durationMs > line.t ? durationMs : null));
+  const initial = lines.map((line, index) => estimateLine(line, nextStarts[index]!));
+
+  return initial.map((estimate, index) => {
+    if (estimate.timed.exact || estimate.totalWeight <= 0) return estimate.timed;
+
+    const observed: number[] = [];
+    const add = (lineIndex: number) => {
+      const item = initial[lineIndex]!;
+      if (!item.timed.exact && item.totalWeight > 0) observed.push(item.span / item.totalWeight);
+    };
+    add(index);
+    for (const direction of [-1, 1]) {
+      for (let step = 1; step <= LOCAL_TEMPO_RADIUS; step++) {
+        const lineIndex = index + direction * step;
+        if (lineIndex < 0 || lineIndex >= lines.length || !lines[lineIndex]!.text) break;
+        add(lineIndex);
+      }
+    }
+    observed.sort((a, b) => a - b);
+    const middle = Math.floor(observed.length / 2);
+    const tempoHint = observed.length % 2 ? observed[middle]! : (observed[middle - 1]! + observed[middle]!) / 2;
+    return estimateLine(lines[index]!, nextStarts[index]!, tempoHint).timed;
+  });
 }

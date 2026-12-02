@@ -37,9 +37,10 @@ type Spark = { x: number; y: number; vx: number; vy: number; age: number; life: 
 type Ripple = { x: number; y: number; age: number; life: number; size: number };
 type TrailPoint = { x: number; y: number; at: number };
 
-// Самый короткий и самый долгий прыжок между словами
-const HOP_MIN_MS = 90;
-const HOP_MAX_MS = 520;
+// Визуальная длительность прыжка ограничена, чтобы соседние слова не чередовали долгий полёт и рывок
+const HOP_MIN_MS = 110;
+const HOP_MAX_MS = 260;
+const HOP_SHARE = 0.88;
 // Пауза в голосе длиннее этого: мячик упрыгивает и возвращается к следующему слову
 const LEAVE_SILENCE_MS = 1600;
 const ENTER_MS = 650;
@@ -67,7 +68,11 @@ function parseColor(value: string): Rgb {
     colorCtx.fillStyle = value;
     const normalized = String(colorCtx.fillStyle);
     if (normalized.startsWith("#")) {
-      rgb = [parseInt(normalized.slice(1, 3), 16), parseInt(normalized.slice(3, 5), 16), parseInt(normalized.slice(5, 7), 16)];
+      rgb = [
+        parseInt(normalized.slice(1, 3), 16),
+        parseInt(normalized.slice(3, 5), 16),
+        parseInt(normalized.slice(5, 7), 16),
+      ];
     } else {
       const parts = normalized.match(/[\d.]+/g);
       if (parts && parts.length >= 3) rgb = [Number(parts[0]), Number(parts[1]), Number(parts[2])];
@@ -222,7 +227,15 @@ export class WordBall {
    * Кадр. words - слова по порядку: последнее слово прошлой строки, слова текущей, первое слово следующей.
    * clip - область текста относительно холста. Возвращает true, пока идут вспышки и мячику нужен частый кадр
    */
-  update(timeMs: number, words: BallWord[], fontPx: number, clip: DOMRect, origin: DOMRect, playing: boolean, now: number) {
+  update(
+    timeMs: number,
+    words: BallWord[],
+    fontPx: number,
+    clip: DOMRect,
+    origin: DOMRect,
+    playing: boolean,
+    now: number,
+  ) {
     const dt = this.lastNow ? clamp(now - this.lastNow, 0, 100) : 16;
     this.lastNow = now;
     this.words = words;
@@ -252,7 +265,8 @@ export class WordBall {
     this.tint = mix(this.tint, goal, 1 - Math.exp(-dt / 140));
 
     // Скачок положения (перемотка, смена строки целиком): след не тянем через весь экран
-    if (pose && this.lastPose && Math.hypot(pose.x - this.lastPose.x, pose.y - this.lastPose.y) > fontPx * 3) this.trail = [];
+    if (pose && this.lastPose && Math.hypot(pose.x - this.lastPose.x, pose.y - this.lastPose.y) > fontPx * 3)
+      this.trail = [];
     this.lastPose = pose ? { x: pose.x, y: pose.y } : null;
 
     ctx.save();
@@ -318,12 +332,21 @@ export class WordBall {
 
     if (next && silence <= LEAVE_SILENCE_MS && this.spot(i + 1)) {
       const gap = next.start - cur.start;
-      const hop = Math.min(gap, clamp(gap * 0.72, HOP_MIN_MS, HOP_MAX_MS));
+      const hop = Math.min(gap, clamp(gap * HOP_SHARE, HOP_MIN_MS, HOP_MAX_MS));
       const takeoff = next.start - hop;
       if (t < takeoff) {
         const rollEnd = cur.long ? Math.min(takeoff, cur.end) : takeoff;
         const k = smooth(clamp((t - cur.start) / Math.max(1, rollEnd - cur.start), 0, 1));
-        return { x: lerp(rollFrom, rollTo, k), y: contact, alpha: 1, ground: i, target: i + 1, progress: 0, landAt: cur.start, takeoffAt: takeoff };
+        return {
+          x: lerp(rollFrom, rollTo, k),
+          y: contact,
+          alpha: 1,
+          ground: i,
+          target: i + 1,
+          progress: 0,
+          landAt: cur.start,
+          takeoffAt: takeoff,
+        };
       }
       const [landX] = this.rollRange(i + 1);
       const u = clamp((t - takeoff) / hop, 0, 1);
@@ -334,7 +357,16 @@ export class WordBall {
     const rest = Math.max(cur.end, cur.start + 200) + REST_AFTER_MS;
     if (t < rest) {
       const k = smooth(clamp((t - cur.start) / Math.max(1, cur.end - cur.start), 0, 1));
-      return { x: lerp(rollFrom, rollTo, k), y: contact, alpha: 1, ground: i, target: -1, progress: 0, landAt: cur.start, takeoffAt: rest };
+      return {
+        x: lerp(rollFrom, rollTo, k),
+        y: contact,
+        alpha: 1,
+        ground: i,
+        target: -1,
+        progress: 0,
+        landAt: cur.start,
+        takeoffAt: rest,
+      };
     }
     if (t < rest + EXIT_MS) {
       const u = (t - rest) / EXIT_MS;
@@ -355,8 +387,9 @@ export class WordBall {
     const [landX] = this.rollRange(index);
     const y = this.spot(index)!.contact;
     const fs = this.fontPx;
+    const eased = smooth(u);
     return {
-      x: lerp(landX - fs * 1.3, landX, u),
+      x: lerp(landX - fs * 1.3, landX, eased),
       y: lerp(y - fs * 2.8, y, u * u),
       alpha: smooth(clamp(u * 2.5, 0, 1)),
       ground: -1,
@@ -370,9 +403,10 @@ export class WordBall {
   private arc(ax: number, ay: number, bx: number, by: number, u: number, hop: number, target: number): Pose {
     const fs = this.fontPx;
     const height = fs * clamp(0.45 + (hop / 1000) * 2 + (Math.abs(bx - ax) / fs) * 0.07, 0.5, 2.4) * this.power;
+    const eased = smooth(u);
     return {
-      x: lerp(ax, bx, u),
-      y: lerp(ay, by, u) - height * 4 * u * (1 - u),
+      x: lerp(ax, bx, eased),
+      y: lerp(ay, by, eased) - height * 4 * u * (1 - u),
       alpha: 1,
       ground: -1,
       target,
@@ -466,7 +500,14 @@ export class WordBall {
     } else if (pose.target >= 0 && this.spot(pose.target)) {
       const [landX] = this.rollRange(pose.target);
       const k = pose.progress * pose.progress;
-      this.glowSpot(landX, this.spot(pose.target)!.contact + r * 0.2, r * (1.4 + k), r * 0.6, color, 0.32 * k * pose.alpha);
+      this.glowSpot(
+        landX,
+        this.spot(pose.target)!.contact + r * 0.2,
+        r * (1.4 + k),
+        r * 0.6,
+        color,
+        0.32 * k * pose.alpha,
+      );
     }
     ctx.restore();
   }

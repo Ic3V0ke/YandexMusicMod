@@ -239,7 +239,8 @@ async function downloadDecryptedFile(url, keyHex, destPath, job) {
 
     const size = fs.statSync(destPath).size;
     if (size < 1024) throw new Error("получен пустой файл");
-    if (expectedSize && size !== expectedSize) throw new Error(`файл скачан не полностью (${size} из ${expectedSize} байт)`);
+    if (expectedSize && size !== expectedSize)
+      throw new Error(`файл скачан не полностью (${size} из ${expectedSize} байт)`);
   } catch (err) {
     if (job.cancelled) throw new DownloadCancelled();
     if (stalled) throw new Error(`загрузка зависла: нет данных ${DOWNLOAD_STALL_TIMEOUT_MS / 1000} сек`);
@@ -328,7 +329,12 @@ function writeFfmetadata(filePath, tags) {
 // ffmpeg пишет текст песни в mp3 как TXXX, его видят не все плееры.
 // Поэтому в mp3 добавляем стандартный кадр USLT (unsynchronised lyrics) сами.
 function readSyncsafe(buffer, offset) {
-  return ((buffer[offset] & 0x7f) << 21) | ((buffer[offset + 1] & 0x7f) << 14) | ((buffer[offset + 2] & 0x7f) << 7) | (buffer[offset + 3] & 0x7f);
+  return (
+    ((buffer[offset] & 0x7f) << 21) |
+    ((buffer[offset + 1] & 0x7f) << 14) |
+    ((buffer[offset + 2] & 0x7f) << 7) |
+    (buffer[offset + 3] & 0x7f)
+  );
 }
 
 function writeSyncsafe(buffer, offset, value) {
@@ -359,7 +365,7 @@ function addId3Lyrics(filePath, lyricsText) {
   const flags = hasTag ? data[5] : 0;
 
   // Несинхронизированные теги и теги с футером не трогаем, ffmpeg таких не пишет
-  if (hasTag && ((flags & 0x80) || (flags & 0x10) || (version !== 3 && version !== 4))) return false;
+  if (hasTag && (flags & 0x80 || flags & 0x10 || (version !== 3 && version !== 4))) return false;
 
   const frameHeader = Buffer.alloc(10);
   frameHeader.write("USLT", 0, "latin1");
@@ -520,7 +526,8 @@ async function processTrackDownload(job, downloadInfo, trackMeta, customDownload
 
     // 2. Обложка и метаданные
     const coverPath = await downloadCover(trackMeta, tempDir, job);
-    const lyrics = options.lyrics && typeof options.lyrics.text === "string" && options.lyrics.text.trim() ? options.lyrics : null;
+    const lyrics =
+      options.lyrics && typeof options.lyrics.text === "string" && options.lyrics.text.trim() ? options.lyrics : null;
 
     const tags = buildTrackTags(trackMeta);
     // В FLAC текст пишется в стандартный тег LYRICS (Vorbis comment), в mp3 - отдельным кадром USLT ниже
@@ -586,7 +593,11 @@ async function processTrackDownload(job, downloadInfo, trackMeta, customDownload
     // 5. Синхронизированный текст отдельным .lrc рядом с треком (по желанию)
     if (lyrics && lyrics.synced && options.saveLrc) {
       try {
-        fs.writeFileSync(path.join(saveFolder, `${trackFileName}.lrc`), "﻿" + lyrics.text.replace(/\r\n?/g, "\n"), "utf8");
+        fs.writeFileSync(
+          path.join(saveFolder, `${trackFileName}.lrc`),
+          "﻿" + lyrics.text.replace(/\r\n?/g, "\n"),
+          "utf8",
+        );
       } catch (err) {
         console.warn("[downloader] не удалось сохранить .lrc:", err);
       }
@@ -628,7 +639,8 @@ electron.ipcMain.handle(
       if (job.timedOut) {
         return { ok: false, retryable: true, error: `трек обрабатывался дольше ${TRACK_TIMEOUT_MS / 60000} мин` };
       }
-      if (job.cancelled || err instanceof DownloadCancelled) return { ok: false, cancelled: true, error: "Загрузка отменена" };
+      if (job.cancelled || err instanceof DownloadCancelled)
+        return { ok: false, cancelled: true, error: "Загрузка отменена" };
 
       console.error("[downloader] ошибка загрузки:", err);
       return { ok: false, retryable: err?.retryable !== false, error: String(err?.message ?? err) };
@@ -738,3 +750,89 @@ electron.ipcMain.handle("yandexMusicMod.resetStatsBackup", () => {
 
 // Discord RPC (из-за того, что main.js не бандлится а просто добавляется в оригинальный index.js, все импорты приходится делать вручную. Строчка ниже просто заменится на содержимое файла src\mod\features\utils\discordRPC.js)
 mod_require("discordRPC");
+
+electron.ipcMain.handle("yandexMusicMod.decodeQrc", (_event, hex) => {
+  try {
+    return { ok: true, text: require("./lyrics-codec.cjs").decodeQrc(hex) };
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+});
+
+// ===================== Обновления мода из GitHub Releases =====================
+const updatesDirectory = path.join(appFolder, "Updates");
+const verifiedInstallers = new Set();
+const UPDATE_DOWNLOAD_PREFIX = "https://github.com/Ic3V0ke/YandexMusicMod/releases/download/";
+const RELEASE_PAGE_PREFIX = "https://github.com/Ic3V0ke/YandexMusicMod/releases/";
+
+electron.ipcMain.handle("yandexMusicMod.downloadUpdate", async (_event, asset) => {
+  const url = String(asset?.url ?? "");
+  const fileName = path.basename(String(asset?.name ?? ""));
+  if (!url.startsWith(UPDATE_DOWNLOAD_PREFIX) || !/^(?:YAVIBE|YandexMusicMod)-Setup-\d+\.\d+\.\d+\.exe$/i.test(fileName)) {
+    return { ok: false, error: "Недоверенный установщик" };
+  }
+
+  fs.mkdirSync(updatesDirectory, { recursive: true });
+  const filePath = path.join(updatesDirectory, fileName);
+  const tempPath = `${filePath}.download`;
+  const hash = nodeCrypto.createHash("sha256");
+  let loaded = 0;
+  let lastProgressAt = 0;
+
+  try {
+    const response = await axios.get(url, {
+      responseType: "stream",
+      timeout: 45000,
+      maxRedirects: 5,
+      maxContentLength: Infinity,
+      maxBodyLength: Infinity,
+      validateStatus: (status) => status === 200,
+    });
+    const total = Number(response.headers["content-length"]) || Number(asset.size) || 0;
+    response.data.on("data", (chunk) => {
+      loaded += chunk.length;
+      hash.update(chunk);
+      const now = Date.now();
+      if (now - lastProgressAt > 400) {
+        lastProgressAt = now;
+        _event.sender.send("yandexMusicMod.updateProgress", { loaded, total });
+      }
+    });
+    await pipeline(response.data, fs.createWriteStream(tempPath));
+
+    if (total > 0 && loaded !== total) throw new Error("Установщик скачан не полностью");
+    if (asset.sha256 && hash.digest("hex").toLowerCase() !== String(asset.sha256).toLowerCase()) {
+      throw new Error("SHA-256 установщика не совпадает с GitHub");
+    }
+    fs.renameSync(tempPath, filePath);
+    verifiedInstallers.add(filePath);
+    _event.sender.send("yandexMusicMod.updateProgress", { loaded, total });
+    return { ok: true, path: filePath };
+  } catch (error) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {}
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+});
+
+electron.ipcMain.handle("yandexMusicMod.installUpdate", async (_event, filePath) => {
+  try {
+    if (!verifiedInstallers.has(filePath) || !fs.existsSync(filePath)) {
+      return { ok: false, error: "Установщик не найден или не прошёл проверку" };
+    }
+    const child = spawn(filePath, ["/S"], { detached: true, stdio: "ignore", windowsHide: true });
+    child.unref();
+    setTimeout(() => electron.app.quit(), 1000);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+});
+
+electron.ipcMain.handle("yandexMusicMod.openRelease", async (_event, url) => {
+  if (typeof url !== "string" || !url.startsWith(RELEASE_PAGE_PREFIX))
+    return { ok: false, error: "Недоверенная ссылка" };
+  await electron.shell.openExternal(url);
+  return { ok: true };
+});

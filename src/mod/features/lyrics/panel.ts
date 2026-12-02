@@ -7,7 +7,7 @@ import { springWord, WordBall, type BallWord } from "./ball";
 import { findActiveLine, type LyricLine } from "./lrc";
 import { NEUTRAL_PALETTE, type Palette } from "./palette";
 import { getPlayback, seekTo } from "./playback";
-import { timeLine, type WordTiming } from "./words";
+import { timeLines, type WordTiming } from "./words";
 import { SceneStage, type SceneDef } from "./scenes/engine";
 import { ALL_SCENES } from "./scenes/library/index";
 import { matchScene, type SceneMatch } from "./scenes/match";
@@ -77,13 +77,21 @@ export type PanelHeader = {
 export type PanelView =
   | { type: "idle" }
   | { type: "loading" }
-  | { type: "synced"; lines: LyricLine[]; note?: string; source?: string; approximate?: boolean }
+  | {
+      type: "synced";
+      lines: LyricLine[];
+      note?: string;
+      source?: string;
+      approximate?: boolean;
+      translated?: boolean;
+    }
   | { type: "plain"; lines: string[]; note?: string; source?: string }
   | { type: "message"; title: string; hint?: string; retry?: boolean };
 
 export type PanelCallbacks = {
   onClose: () => void;
   onRetry: () => void;
+  onTranslate?: () => void;
   onOffsetStep: (deltaMs: number) => void;
   /** Текст без таймкодов: пользователь отметил строку, которую сейчас поют */
   onAnchor?: (index: number, timeMs: number) => void;
@@ -93,7 +101,8 @@ const ICONS = {
   close:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+  minus:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
 };
 
@@ -146,6 +155,11 @@ export class LyricsPanel {
   private readonly followButton = createElement("button", "ymml-follow");
   private readonly footNote = createElement("span");
   private readonly sourceLabel = createElement("span");
+  private readonly translateButton = createElement("button", "ymml-pill ymml-translate", "Перевести на русский");
+  private readonly translationStatus = createElement("div", "ymml-translation-status");
+  private readonly translationMessage = createElement("span");
+  private readonly translationSource = createElement("a", "ymml-translation-source", "Перевод на Genius ↗");
+  private translated = false;
 
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly resizeObserver: ResizeObserver;
@@ -173,7 +187,6 @@ export class LyricsPanel {
   private wordLines: Array<WordState[] | null> = [];
   private currentWord: WordState | null = null;
   private exactWords = false;
-  private baseNote = "";
 
   // Мячик, который прыгает по словам
   private readonly ball = new WordBall((element, loud) => this.onBallLand(element, loud));
@@ -233,7 +246,11 @@ export class LyricsPanel {
 
     const close = iconButton("Закрыть текст", ICONS.close);
     close.addEventListener("click", () => this.callbacks.onClose());
-    tools.append(offset, close);
+    this.translateButton.type = "button";
+    this.translateButton.hidden = true;
+    this.translateButton.setAttribute("aria-pressed", "false");
+    this.translateButton.addEventListener("click", () => this.callbacks.onTranslate?.());
+    tools.append(this.translateButton, offset, close);
     head.append(this.cover, meta, tools);
 
     // Текст
@@ -262,7 +279,24 @@ export class LyricsPanel {
     const foot = createElement("div", "ymml-foot");
     foot.append(this.sourceLabel, this.footNote);
 
-    root.append(background, scrim, this.stage.canvas, head, this.scroll, this.ball.canvas, this.state, this.followButton, foot);
+    this.translationStatus.hidden = true;
+    this.translationStatus.setAttribute("role", "status");
+    this.translationSource.target = "_blank";
+    this.translationSource.rel = "noopener noreferrer";
+    this.translationSource.hidden = true;
+    this.translationStatus.append(this.translationMessage, this.translationSource);
+    root.append(
+      background,
+      scrim,
+      this.stage.canvas,
+      head,
+      this.translationStatus,
+      this.scroll,
+      this.ball.canvas,
+      this.state,
+      this.followButton,
+      foot,
+    );
     document.body.appendChild(root);
   }
 
@@ -277,7 +311,9 @@ export class LyricsPanel {
     // Разметка слов и выбор картинок зависят от этих настроек: перестраиваем текущий текст
     if (
       this.mode === "synced" &&
-      (previous.wordMode !== settings.wordMode || previous.scenes !== settings.scenes || previous.fxIntensity !== settings.fxIntensity)
+      (previous.wordMode !== settings.wordMode ||
+        previous.scenes !== settings.scenes ||
+        previous.fxIntensity !== settings.fxIntensity)
     ) {
       this.showSynced(this.lines, this.approximate);
       this.updateNote();
@@ -317,7 +353,6 @@ export class LyricsPanel {
     const key = `${header.title}|${header.artist}|${header.cover}`;
     if (key === this.headerKey) return;
     this.headerKey = key;
-
     this.title.textContent = header.title;
     this.artist.textContent = header.artist;
     this.title.title = header.title;
@@ -326,9 +361,21 @@ export class LyricsPanel {
 
     if (!this.reducedMotion.matches && this.opened) {
       const options = { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" };
-      this.cover.animate([{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "none" }], options);
+      this.cover.animate(
+        [
+          { opacity: 0, transform: "scale(.88)" },
+          { opacity: 1, transform: "none" },
+        ],
+        options,
+      );
       for (const element of [this.title, this.artist]) {
-        element.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], options);
+        element.animate(
+          [
+            { opacity: 0, transform: "translateY(8px)" },
+            { opacity: 1, transform: "none" },
+          ],
+          options,
+        );
       }
     }
   }
@@ -336,6 +383,7 @@ export class LyricsPanel {
   // Состояния
 
   setView(view: PanelView) {
+    this.translated = view.type === "synced" && !!view.translated;
     switch (view.type) {
       case "idle":
         this.showMessage("Ничего не играет", "Запустите трек, и здесь появится его текст", false, false);
@@ -347,7 +395,6 @@ export class LyricsPanel {
         this.showMessage(view.title, view.hint ?? "", !!view.retry, false);
         break;
       case "synced":
-        this.baseNote = view.note ?? "";
         this.setSource(view.source);
         this.showSynced(view.lines, !!view.approximate);
         this.updateNote();
@@ -358,6 +405,36 @@ export class LyricsPanel {
         this.footNote.textContent = view.note ?? "";
         break;
     }
+  }
+
+  setTranslationControl(state: {
+    available: boolean;
+    busy?: boolean;
+    active?: boolean;
+    message?: string;
+    url?: string;
+    sourceLabel?: string;
+  }) {
+    this.translateButton.hidden = !state.available;
+    // Во время поиска повторное нажатие возвращает оригинал и отменяет показ результата.
+    this.translateButton.textContent = state.busy
+      ? "Ищем перевод… ×"
+      : state.active
+        ? "Оригинал"
+        : "Перевести на русский";
+    this.translateButton.setAttribute("aria-pressed", String(!!state.active));
+    this.translateButton.setAttribute("aria-busy", String(!!state.busy));
+    this.translationMessage.textContent = state.message ?? "";
+    this.translationStatus.hidden = !state.message && !state.url;
+    const url =
+      state.url && /^https:\/\/(?:genius\.com\/|translate\.google\.com\/|www\.bing\.com\/translator)/.test(state.url)
+        ? state.url
+        : undefined;
+    this.translationSource.textContent = state.sourceLabel ?? "Перевод на Genius ↗";
+    this.translationSource.hidden = !url;
+    if (url) this.translationSource.href = url;
+    else this.translationSource.removeAttribute("href");
+    this.root.dataset.translated = String(!!state.active);
   }
 
   private setSource(source: string | undefined) {
@@ -417,14 +494,14 @@ export class LyricsPanel {
     this.resetLines();
     this.mode = "synced";
     this.lines = lines;
-    this.exactWords = false;
     this.approximate = approximate;
     this.root.dataset.approx = String(approximate);
 
     const durationMs = (getPlayback()?.duration ?? 0) * 1000;
-    // При примерном времени строк подсветка слов и картинки попадали бы мимо голоса
-    const wordMode = this.settings.wordMode && !approximate;
-    const scenes = this.settings.scenes && !approximate;
+    const timedLines = timeLines(lines, durationMs);
+    this.exactWords = lines.every((line, index) => !line.text || timedLines[index]?.exact);
+    const wordMode = this.settings.wordMode;
+    const scenes = this.settings.scenes;
 
     const fragment = document.createDocumentFragment();
     lines.forEach((line, index) => {
@@ -442,9 +519,7 @@ export class LyricsPanel {
         dots.append(createElement("i"), createElement("i"), createElement("i"));
         element.append(dots);
       } else if (wordMode || scenes) {
-        const nextStart = lines[index + 1]?.t ?? (durationMs > line.t ? durationMs : null);
-        const timed = timeLine(line, nextStart);
-        if (timed.exact && wordMode) this.exactWords = true;
+        const timed = timedLines[index]!;
 
         words = timed.words.map((timing) => ({ el: null, timing, state: 0 as const }));
         if (scenes) cues = this.pickCues(words);
@@ -460,7 +535,10 @@ export class LyricsPanel {
             if (timing.adlib) span.classList.add("is-adlib");
             if (timing.end - timing.start >= LONG_WORD_MS) span.classList.add("is-long");
             const letters = timing.text.replace(/[^\p{L}]/gu, "");
-            if (/!/.test(timing.text) || (letters.length > 1 && letters === letters.toUpperCase() && letters !== letters.toLowerCase())) {
+            if (
+              /!/.test(timing.text) ||
+              (letters.length > 1 && letters === letters.toUpperCase() && letters !== letters.toLowerCase())
+            ) {
               span.classList.add("is-loud");
             }
             const cue = cues.find((item) => item.word === word);
@@ -525,8 +603,19 @@ export class LyricsPanel {
     const chosen: SceneCue[] = [];
     for (const { word, match } of candidates) {
       if (chosen.length >= limit) break;
-      if (chosen.some((cue) => cue.scene === match.scene || Math.abs(cue.word.timing.start - word.timing.start) < CUE_MIN_GAP_MS)) continue;
-      chosen.push({ time: word.timing.start - CUE_LEAD_MS, scene: match.scene, variant: match.variant, word, slot: 4000 });
+      if (
+        chosen.some(
+          (cue) => cue.scene === match.scene || Math.abs(cue.word.timing.start - word.timing.start) < CUE_MIN_GAP_MS,
+        )
+      )
+        continue;
+      chosen.push({
+        time: word.timing.start - CUE_LEAD_MS,
+        scene: match.scene,
+        variant: match.variant,
+        word,
+        slot: 4000,
+      });
     }
     return chosen.sort((a, b) => a.time - b.time);
   }
@@ -534,7 +623,6 @@ export class LyricsPanel {
   private showPlain(lines: string[]) {
     this.resetLines();
     this.mode = "plain";
-    this.baseNote = "";
 
     const fragment = document.createDocumentFragment();
     for (const line of lines) {
@@ -772,7 +860,7 @@ export class LyricsPanel {
 
   /** Мячик скачет по текущей строке; с прошлой строки и на следующую он перепрыгивает */
   private updateBall(timeMs: number, playing: boolean, now: number) {
-    if (!this.settings.wordMode || this.approximate || this.reducedMotion.matches || this.mode !== "synced") return false;
+    if (!this.settings.wordMode || this.reducedMotion.matches || this.mode !== "synced") return false;
     const active = this.active;
     const sequence: BallWord[] = [];
     for (let i = active - 1; i >= Math.max(0, active - 3); i--) {
@@ -803,19 +891,19 @@ export class LyricsPanel {
     const amount = (loud ? 1.2 : 1) * (fx === "calm" ? 0.6 : fx === "wild" ? 1.3 : 1);
     springWord(element, amount);
     for (const neighbour of [element.previousElementSibling, element.nextElementSibling]) {
-      if (neighbour instanceof HTMLElement && neighbour.classList.contains("ymw")) springWord(neighbour, amount * 0.28, 45);
+      if (neighbour instanceof HTMLElement && neighbour.classList.contains("ymw"))
+        springWord(neighbour, amount * 0.28, 45);
     }
   }
 
   private updateNote() {
-    if (this.mode === "synced" && this.approximate) {
-      this.footNote.textContent = "Таймкодов нет: время строк примерное. Нажмите на строку, которую сейчас поют, чтобы подстроить";
-    } else if (this.mode === "synced" && this.settings.wordMode && this.wordLines.some(Boolean)) {
-      this.footNote.textContent = this.exactWords
-        ? "Каждое слово подсвечивается по точной разметке"
-        : "Время слов рассчитано по слогам";
-    } else {
-      this.footNote.textContent = this.baseNote;
+    if (this.translated) {
+      this.footNote.textContent = "Строки — по времени оригинала; движение по русским словам приблизительное";
+    } else if (this.mode === "synced" && this.approximate) {
+      this.footNote.textContent =
+        "не идеальная разметка · время строк примерное. Нажмите на строку, которую сейчас поют, чтобы подстроить";
+    } else if (this.mode === "synced") {
+      this.footNote.textContent = this.exactWords ? "точная разметка" : "не идеальная разметка";
     }
   }
 

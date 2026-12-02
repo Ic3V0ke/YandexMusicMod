@@ -22,7 +22,9 @@
 
 /* Кнопка в панели плеера */
 /* Родная кнопка текста без подписки неактивна: её место занимает кнопка мода */
-html[data-ymml-own-button] section[data-test-id="PLAYERBAR_DESKTOP"] button[data-test-id="PLAYERBAR_DESKTOP_SYNC_LYRICS_BUTTON"] {
+html[data-ymml-own-button]
+  section[data-test-id="PLAYERBAR_DESKTOP"]
+  button[data-test-id="PLAYERBAR_DESKTOP_SYNC_LYRICS_BUTTON"] {
   display: none !important;
 }
 
@@ -652,6 +654,51 @@ html[data-ymml-own-button] section[data-test-id="PLAYERBAR_DESKTOP"] button[data
 }
 
 /* Текст без таймкодов: время строк примерное, поэтому фокус шире и мягче - соседние строки тоже читаются */
+.ymml-translate {
+  flex: none;
+  white-space: nowrap;
+  height: 36px;
+  margin-top: 0;
+  padding: 0 14px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 13px;
+}
+
+.ymml-translate[aria-pressed="true"] {
+  background: var(--ymml-accent);
+  color: #171717;
+}
+
+.ymml-translation-status {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 0 24px 10px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.ymml-translation-source {
+  color: var(--ymml-accent);
+  text-underline-offset: 3px;
+}
+
+.ymml-root [hidden] {
+  display: none !important;
+}
+
+@media (max-width: 1000px) {
+  .ymml-head {
+    flex-wrap: wrap;
+  }
+  .ymml-tools {
+    margin-left: auto;
+  }
+}
+
 .ymml-root[data-approx="true"] .ymml-line {
   opacity: max(0.3, calc(0.85 - var(--ymml-d) * 0.14));
   filter: blur(calc(max(0, var(--ymml-d) - 2) * var(--ymml-blur) * 0.4px));

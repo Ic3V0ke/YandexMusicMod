@@ -24,6 +24,10 @@ import { ImmersivePlayer } from "@ui/components/immersive-player";
 import { AppAnimations } from "@ui/components/app-animations";
 import { Visualizer } from "@ui/components/visualizer";
 import { StatsEntry, StatsSettings } from "@ui/components/stats";
+import { ListenTogetherEntry } from "@ui/components/listen-together-entry";
+import { ListenTogetherIsland } from "@ui/components/listen-together-island";
+import { Updates } from "@ui/components/updates";
+import { UpdateIsland } from "@ui/components/update-island";
 
 import { Button } from "./components/ui/button";
 import { MenuIcon } from "@ui/components/design/design";
@@ -119,11 +123,10 @@ export default function App() {
                 Меню мода<i>.</i>
               </SheetTitle>
               <SheetDescription className="mt-3 flex items-center gap-2 text-[13.5px]">
-                Yandex Music Mod
+                YAVIBE
                 <span className="ymd-version">v{import.meta.env.VITE_MOD_VERSION}</span>
               </SheetDescription>
             </div>
-
           </div>
 
           {/* Разделы */}
@@ -133,6 +136,7 @@ export default function App() {
               {/* {devtoolsEnabled && <IPChecker />} */}
 
               <Downloader />
+              <Updates />
               <NewYearSnowfall />
               <DiscordRPC />
               <AutoLiker />
@@ -168,8 +172,11 @@ export default function App() {
         </SheetContent>
       </Sheet>
 
-      {/* Кнопка и панель статистики, работают при закрытом меню мода */}
+      {/* Отдельные кнопки и панели работают при закрытом меню мода */}
+      <ListenTogetherEntry />
       <StatsEntry />
+      {createPortal(<ListenTogetherIsland />, document.body)}
+      <UpdateIsland />
     </ThemeProvider>
   );
 }

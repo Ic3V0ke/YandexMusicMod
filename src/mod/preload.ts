@@ -20,6 +20,15 @@ electron.contextBridge.exposeInMainWorld("yandexMusicMod", {
   selectDownloadFolder: () => electron.ipcRenderer.invoke("yandexMusicMod.selectDownloadFolder"),
   openFolder: (folderPath: string) => electron.ipcRenderer.invoke("yandexMusicMod.openFolder", folderPath),
   axios: (config: any) => electron.ipcRenderer.invoke("yandexMusicMod.axios", config),
+  decodeQrc: (hex: string) => electron.ipcRenderer.invoke("yandexMusicMod.decodeQrc", hex),
+  downloadUpdate: (asset: any) => electron.ipcRenderer.invoke("yandexMusicMod.downloadUpdate", asset),
+  installUpdate: (filePath: string) => electron.ipcRenderer.invoke("yandexMusicMod.installUpdate", filePath),
+  openRelease: (url: string) => electron.ipcRenderer.invoke("yandexMusicMod.openRelease", url),
+  onUpdateProgress: (cb: Function) => {
+    const listener = (event, progress) => cb(event, progress);
+    electron.ipcRenderer.on("yandexMusicMod.updateProgress", listener);
+    return () => electron.ipcRenderer.removeListener("yandexMusicMod.updateProgress", listener);
+  },
 });
 
 // Register Ctrl+Shift+I to open DevTools

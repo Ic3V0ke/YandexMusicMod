@@ -1,17 +1,21 @@
 // Общий формат ответа источников текстов
 
-export type SourceId = "lrclib" | "deezer" | "netease" | "genius";
+export type SourceId = "yandex" | "lrclib" | "deezer" | "musixmatch" | "netease" | "qq" | "kugou" | "genius";
 
 export const SOURCE_NAMES: Record<SourceId, string> = {
+  yandex: "Яндекс Музыка",
   lrclib: "LRCLIB",
   deezer: "Deezer",
+  musixmatch: "Musixmatch",
   netease: "NetEase",
+  qq: "QQ Music",
+  kugou: "Kugou",
   genius: "Genius",
 };
 
 export type SourceResult = {
   source: SourceId;
-  /** LRC. Если wordLevel, в строках есть пословные метки "<mm:ss.xx>слово" */
+  /** LRC. Если wordLevel, в строках есть пословные метки "<mm:ss.xxx>слово" */
   lrc?: string | undefined;
   wordLevel?: boolean;
   plain?: string | undefined;
@@ -27,7 +31,7 @@ export function lrcTime(ms: number): string {
   const total = Math.max(0, ms) / 1000;
   const minutes = Math.floor(total / 60);
   const seconds = total - minutes * 60;
-  return `${String(minutes).padStart(2, "0")}:${seconds.toFixed(2).padStart(5, "0")}`;
+  return `${String(minutes).padStart(2, "0")}:${seconds.toFixed(3).padStart(6, "0")}`;
 }
 
 // Строка показывается чуть раньше первого слова, чтобы её успели прочитать
@@ -35,8 +39,14 @@ const LINE_EARLY_MS = 300;
 // Если между строками тишина дольше, показываем проигрыш
 const GAP_MS = 4500;
 
-/** Пословная разметка в расширенный LRC: "[00:12.10]<00:12.40>Я<00:12.60> <00:12.70>самый<00:13.10> ..." */
-export function wordLinesToLrc(lines: TimedWordLine[]): string {
+function wordsToLrc(words: Array<{ t: number; end?: number; text: string }>): string {
+  return words
+    .map((word) => `<${lrcTime(word.t)}>${word.text.trim()}<${lrcTime(Math.max(word.end ?? 0, word.t + 40))}>`)
+    .join(" ");
+}
+
+/** Пословная разметка в расширенный LRC: "[00:12.100]<00:12.400>Я<00:12.600> <00:12.700>самый<00:13.100> ..." */
+export function wordLinesToLrc(lines: TimedWordLine[], preserveSpacing = false): string {
   const out: string[] = [];
   let previousStart = -1;
   let previousEnd = 0;
@@ -49,7 +59,11 @@ export function wordLinesToLrc(lines: TimedWordLine[]): string {
     if (previousStart >= 0 && first - previousEnd > GAP_MS) out.push(`[${lrcTime(previousEnd + 400)}]`);
 
     const lineStart = Math.max(previousStart + 10, first - LINE_EARLY_MS, 0);
-    const body = words.map((word) => `<${lrcTime(word.start)}>${word.word.trim()}<${lrcTime(Math.max(word.end, word.start + 40))}>`).join(" ");
+    const body = preserveSpacing
+      ? words
+          .map((word) => `<${lrcTime(word.start)}>${word.word}<${lrcTime(Math.max(word.end, word.start + 40))}>`)
+          .join("")
+      : wordsToLrc(words.map((word) => ({ t: word.start, end: word.end, text: word.word })));
     out.push(`[${lrcTime(lineStart)}]${body}`);
 
     previousStart = lineStart;
@@ -57,6 +71,17 @@ export function wordLinesToLrc(lines: TimedWordLine[]): string {
   }
 
   return out.join("\n");
+}
+
+/** Сохраняет исходные таймкоды строк и миллисекунды слов после переноса ритма между версиями */
+export function lyricLinesToLrc(lines: Array<import("../lrc").LyricLine>): string {
+  return lines
+    .map((line) => {
+      const start = `[${lrcTime(line.t)}]`;
+      if (!line.text) return start;
+      return start + (line.wordTimes?.length ? wordsToLrc(line.wordTimes) : line.text);
+    })
+    .join("\n");
 }
 
 /** Строки с временем начала в обычный LRC */

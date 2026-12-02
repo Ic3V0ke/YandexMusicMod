@@ -168,6 +168,7 @@ export async function patchAndBuild(
   logProgress(`🛠️  Patch package.json`);
 
   let packageJsonContents = JSON.parse(fs.readFileSync(staticFiles.packageJson, "utf8"));
+  const rootPackageJsonContents = JSON.parse(fs.readFileSync(path.join(__projectRoot, "package.json"), "utf8"));
 
   packageJsonContents.dependencies = packageJsonContents.dependencies || {};
   packageJsonContents.devDependencies = packageJsonContents.devDependencies || {};
@@ -183,10 +184,13 @@ export async function patchAndBuild(
   packageJsonContents.author = "Stephanzion [github.com/Stephanzion]";
   packageJsonContents.build = {
     appId: "ru.yandex.desktop.music.mod",
-    productName: "Яндекс Музыка",
+    productName: "YAVIBE",
     win: {
       icon: "assets/icon.ico",
       requestedExecutionLevel: "requireAdministrator",
+    },
+    nsis: {
+      artifactName: `YAVIBE-Setup-${rootPackageJsonContents.version}.exe`,
     },
     mac: {
       icon: "assets/icon.ico",
@@ -204,8 +208,6 @@ export async function patchAndBuild(
   };
 
   logProgress(`🛠️  Merge dependencies`);
-
-  const rootPackageJsonContents = JSON.parse(fs.readFileSync(path.join(__projectRoot, "package.json"), "utf8"));
 
   if (!packageJsonContents.dependencies) packageJsonContents.dependencies = {};
   for (const key of Object.keys(rootPackageJsonContents.dependencies)) {
@@ -254,15 +256,25 @@ export async function patchAndBuild(
       enableSystemToolbar = JSON.parse(yandexMusicMod_fs.readFileSync(yandexMusicMod_settingsFilePath, "utf8"))["devtools/systemToolbar"];
     } catch (e) {}\n\n` + indexJsContents;
 
-  if (/constructor\(\)\s+{\s+this\.logger = new Logger\("UpdateLogger"\)/g.test(indexJsContents)) {
-    indexJsContents = indexJsContents.replace(
-      /constructor\(\)\s+{\s+this\.logger = new Logger\("UpdateLogger"\)/g,
-      "constructor() { return \n",
-    );
-  } else {
-    logProgress(`❌ Updater class is not found in index.js`);
+  const nativeUpdater = "updater = new Updater();";
+  if (!indexJsContents.includes(nativeUpdater)) {
+    logProgress(`❌ Updater factory is not found in index.js`);
     return;
   }
+  // YAVIBE checks GitHub Releases. Keep the native updater session available for certificate verification.
+  indexJsContents = indexJsContents.replace(
+    nativeUpdater,
+    `updater = new class extends Updater {
+      constructor() {
+        super();
+        electronUpdater.autoUpdater.autoInstallOnAppQuit = false;
+      }
+
+      start() {}
+      async check() {}
+      install() {}
+    }();`,
+  );
 
   if (/minWidth:\s768/g.test(indexJsContents)) {
     indexJsContents = indexJsContents.replace(/minWidth:\s768/g, "minWidth: 360");
@@ -453,6 +465,7 @@ export async function patchAndBuild(
   fs.cpSync(path.join(modCompiledDir), path.join(buildModdedDir, "app", "yandexMusicMod"), {
     recursive: true,
   });
+  fs.copyFileSync(path.join(modSorcesDir, "lyrics-codec.cjs"), path.join(buildModdedDir, "lyrics-codec.cjs"));
 
   let modRendererContents = fs.readFileSync(path.join(buildModdedDir, "app", "yandexMusicMod", "renderer.js"), "utf8");
 
@@ -497,9 +510,7 @@ export async function patchAndBuild(
   // Без nsis-no-exec.cjs Smart App Control блокирует временный exe, который запускает electron-builder
   // В NODE_OPTIONS обратная косая черта считается экранированием, поэтому путь с прямыми
   const preload = path.join(__dirname, "nsis-no-exec.cjs").replaceAll("\\", "/");
-  const nodeOptions = [process.env.NODE_OPTIONS, `--require "${preload}"`]
-    .filter(Boolean)
-    .join(" ");
+  const nodeOptions = [process.env.NODE_OPTIONS, `--require "${preload}"`].filter(Boolean).join(" ");
   await $`bun x electron-builder`.cwd(buildModdedDir).env({ ...process.env, NODE_OPTIONS: nodeOptions });
 
   logProgress(`✔️   Done`);

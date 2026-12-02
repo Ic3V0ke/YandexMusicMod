@@ -3,8 +3,8 @@
 import type { SourceId } from "./sources/types";
 
 export type CacheEntry = {
-  /** 1 - старые записи только из LRCLIB, 2 - поиск по нескольким источникам */
-  v: 1 | 2;
+  /** 7 - только готовая разметка источников или мгновенный расчёт по слогам */
+  v: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   kind: "synced" | "plain" | "instrumental" | "miss";
   /** Откуда текст. У записей v1 не указан, это LRCLIB */
   source?: SourceId | undefined;
@@ -39,12 +39,12 @@ function isFresh(entry: CacheEntry) {
   return Date.now() - entry.fetchedAt < TTL[entry.kind];
 }
 
-/** Из старого кэша (только LRCLIB) оставляем синхронизированные тексты, а "не найдено" и обычный текст
-    ищем заново: теперь их может дать другой источник */
+/** Старые пословные тексты оставляем, а построчные ищем заново: для них может найтись точный ритм */
 function isUsable(entry: CacheEntry | undefined): entry is CacheEntry {
   if (!entry) return false;
-  if (entry.v === 2) return isFresh(entry);
-  return entry.v === 1 && entry.kind === "synced" && !!entry.lrc && isFresh(entry);
+  if (entry.v === 7) return isFresh(entry);
+  if (entry.v === 4 || entry.v === 5 || entry.v === 6) return false;
+  return entry.kind === "synced" && !!entry.wordLevel && !!entry.lrc && isFresh(entry);
 }
 
 function remember(key: string, entry: CacheEntry) {

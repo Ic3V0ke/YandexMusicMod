@@ -1,6 +1,7 @@
 import { EASE_OUT, animate, canAnimate, distance, duration } from "./motion";
 
 const CONTENT_SELECTOR = '[class*="CommonLayout_content__"]';
+const VIBE_PAGE = '[class*="VibePage_root__"]';
 
 // Окно после перехода, в течение которого новые узлы страницы считаются её содержимым
 const ARM_MS = 1200;
@@ -37,8 +38,8 @@ export function startPageTransitions() {
 
     const late = performance.now() - armedAt > FULL_MS;
 
-    if (late) {
-      animate(node, [{ opacity: 0 }, { opacity: 1 }], { duration: duration(180), easing: "ease-out" });
+    if (late || node.matches(VIBE_PAGE) || node.querySelector(VIBE_PAGE)) {
+      animate(node, [{ opacity: 0 }, { opacity: 1 }], { duration: duration(late ? 180 : 300), easing: EASE_OUT });
       return;
     }
 

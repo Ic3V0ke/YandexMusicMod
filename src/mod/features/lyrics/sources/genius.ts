@@ -5,20 +5,28 @@ import { normalize, scoreCandidate, titleVariants, type MatchInfo } from "../mat
 import { checkStatus, http } from "./http";
 import type { SourceResult } from "./types";
 
-const API = "https://api.genius.com";
-const HEADERS = {
+export const GENIUS_API = "https://api.genius.com";
+const API = GENIUS_API;
+export const GENIUS_HEADERS = {
   Authorization: "Bearer ZTejoT_ojOEasIkT9WrMBhBQOz6eYKK5QULCMECmOhvwqjRZ6WbpamFe3geHnvp3",
   "User-Agent": "okhttp/4.10.0, Genius/7.8.1.4575 (Android; Android 9; Asus ASUS_I005DA)",
   "X-Genius-Android-Version": "7.8.1.4575",
   "X-Genius-Logged-Out": "true",
 };
+const HEADERS = GENIUS_HEADERS;
 
 // Без длительности трека совпадение должно быть увереннее, чем у остальных источников
 const MIN_SCORE = 0.68;
 
-type GeniusHit = { id: number; title: string; artist_names?: string; primary_artist?: { name?: string }; lyrics_state?: string };
+type GeniusHit = {
+  id: number;
+  title: string;
+  artist_names?: string;
+  primary_artist?: { name?: string };
+  lyrics_state?: string;
+};
 
-function flatten(node: any): string {
+export function flatten(node: any): string {
   if (typeof node === "string") return node;
   if (!node || typeof node !== "object") return "";
   if (node.tag === "br") return "\n";
@@ -27,7 +35,7 @@ function flatten(node: any): string {
 }
 
 /** Убираем заголовки разделов "[Куплет 1: ...]": вместо них пустая строка между частями песни */
-function cleanText(raw: string): string {
+export function cleanText(raw: string): string {
   const lines = raw.replace(/ |​/g, " ").split("\n");
   const out: string[] = [];
   for (const rawLine of lines) {
@@ -47,7 +55,11 @@ export async function lookupGenius(info: MatchInfo): Promise<SourceResult | null
   const artist = info.artists[0] ?? "";
   const [title = info.title] = titleVariants(info);
 
-  const response = await http({ url: `${API}/search/multi?q=${encodeURIComponent(`${artist} ${title}`.trim())}`, headers: HEADERS, timeoutMs: 5000 });
+  const response = await http({
+    url: `${API}/search/multi?q=${encodeURIComponent(`${artist} ${title}`.trim())}`,
+    headers: HEADERS,
+    timeoutMs: 5000,
+  });
   if (!checkStatus(response, "Genius")) return null;
 
   const sections: any[] = response.data?.response?.sections ?? [];
@@ -65,7 +77,11 @@ export async function lookupGenius(info: MatchInfo): Promise<SourceResult | null
     // Переводы и подборки Genius не подходят
     if (/genius|translation|перевод/i.test(`${artistName} ${hit.title}`)) continue;
     if (hit.lyrics_state && hit.lyrics_state !== "complete") continue;
-    const score = scoreCandidate(info, { trackName: hit.title, artistName: hit.artist_names ?? artistName, duration: 0 });
+    const score = scoreCandidate(info, {
+      trackName: hit.title,
+      artistName: hit.artist_names ?? artistName,
+      duration: 0,
+    });
     if (score !== null && score >= MIN_SCORE && (!best || score > best.score)) best = { hit, score };
   }
   if (!best) return null;
@@ -81,6 +97,10 @@ export async function lookupGenius(info: MatchInfo): Promise<SourceResult | null
   return {
     source: "genius",
     plain,
-    matched: { title: best.hit.title, artist: best.hit.artist_names ?? best.hit.primary_artist?.name ?? "", duration: 0 },
+    matched: {
+      title: best.hit.title,
+      artist: best.hit.artist_names ?? best.hit.primary_artist?.name ?? "",
+      duration: 0,
+    },
   };
 }

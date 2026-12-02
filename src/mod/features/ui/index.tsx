@@ -28,7 +28,8 @@ Sentry.metrics.count("app_loaded", 1);
 
 const queryClient = new QueryClient();
 
-document.addEventListener("DOMContentLoaded", () => {
+function mountUi() {
+  if (document.getElementById("yandex-music-mod-sidebar")) return;
   const sidebar = document.createElement("div");
   sidebar.id = "yandex-music-mod-sidebar";
   document.body.appendChild(sidebar);
@@ -40,4 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
       </QueryClientProvider>
     </StrictMode>,
   );
-});
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountUi, { once: true });
+else mountUi();

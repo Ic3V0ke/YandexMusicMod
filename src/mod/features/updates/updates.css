@@ -1,0 +1,93 @@
+.ymu-island-root {
+  z-index: 100000;
+}
+
+.ymu-island-content {
+  padding: 15px;
+}
+
+.ymu-update-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  place-items: center;
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgb(243 164 59 / 30%), rgb(163 230 53 / 13%));
+  color: #ffbe5c;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.ymu-update-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.ymu-changelog-toggle {
+  display: flex;
+  margin-top: 10px;
+  cursor: pointer;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: #a5a6af;
+  font-size: 11px;
+}
+
+.ymu-changelog-toggle svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 200ms ease;
+}
+
+.ymu-island-changelog {
+  max-height: 170px;
+  overflow-y: auto;
+  margin: 9px 0 0;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 5%);
+  color: #c5c6cd;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: ymt-content-arrive 350ms ease both;
+}
+
+.ymu-island-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+}
+
+.ymu-progress-track {
+  height: 5px;
+  overflow: hidden;
+  margin-top: 7px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 8%);
+}
+
+.ymu-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #34d399, #a3e635, #facc15, #fb923c);
+  transition: width 400ms ease;
+}
+
+.ymu-changelog {
+  max-height: 230px;
+  overflow-y: auto;
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

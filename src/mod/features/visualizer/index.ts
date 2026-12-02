@@ -1,5 +1,6 @@
 // Волны частот на «Моей волне» и живая кнопка плея
 import { installAudioTap } from "./audio-tap";
+import { startVibeAtmosphere, VIBE_ANIMATION } from "./atmosphere";
 import { coverUrl, getSonata, readNowPlaying } from "~/mod/features/stats/playback";
 import { hslToRgb, type Hsl } from "~/mod/features/immersive-player/color";
 import { extractPalette } from "~/mod/features/immersive-player/palette";
@@ -10,7 +11,6 @@ import "./visualizer.css";
 
 const META = '[class*="VibePage_meta__"]';
 const ENTITY = '[class*="VibePage_entityMeta__"]';
-const VIBE_ANIMATION = '[class*="VibePage_vibeAnimation__"]';
 // Двойное подчёркивание отделяет саму кнопку от её значка (VibePlayerControls_playButtonIcon__)
 const PLAY_BUTTON = '[class*="VibePlayerControls_playButton__"]';
 
@@ -30,9 +30,10 @@ interface Settings {
   button: boolean;
   power: Power;
   palette: Palette;
+  intensity: number;
 }
 
-let settings: Settings = { waves: true, button: true, power: "juicy", palette: "track" };
+let settings: Settings = { waves: true, button: true, power: "juicy", palette: "track", intensity: 100 };
 
 const spectrum = new Spectrum();
 let canvas: HTMLCanvasElement | null = null;
@@ -50,12 +51,20 @@ let colorKey: string | null = null;
 
 async function loadSettings() {
   const get = (key: string) => window.yandexMusicMod.getStorageValue(`visualizer/${key}`);
-  const [waves, button, power, palette] = await Promise.all([get("waves"), get("button"), get("power"), get("palette")]);
+  const [waves, button, power, palette, intensity] = await Promise.all([
+    get("waves"),
+    get("button"),
+    get("power"),
+    get("palette"),
+    get("intensity"),
+  ]);
   settings = {
     waves: waves !== false,
     button: button !== false,
     power: power === "soft" || power === "hard" ? power : "juicy",
     palette: palette === "amber" ? "amber" : "track",
+    intensity:
+      typeof intensity === "number" && Number.isFinite(intensity) ? Math.max(0, Math.min(200, intensity)) : 100,
   };
 }
 
@@ -241,7 +250,15 @@ function frame(timestamp: number) {
   }
   lastPlaying = playing;
 
-  scene.draw(data, layout, { waves: settings.waves, ring: settings.button, power: settings.power }, playing, now, dt, dpr);
+  scene.draw(
+    data,
+    layout,
+    { waves: settings.waves, ring: settings.button, power: settings.power },
+    playing,
+    now,
+    dt,
+    dpr,
+  );
 
   raf = requestAnimationFrame(frame);
 }
@@ -257,11 +274,17 @@ function start() {
 
 async function init() {
   await loadSettings();
+  const setAtmosphereIntensity = startVibeAtmosphere(settings.intensity);
 
-  window.yandexMusicMod.onStorageChanged((key: string) => {
+  window.yandexMusicMod.onStorageChanged((key: string, value: unknown) => {
     if (!key.startsWith("visualizer/")) return;
+    if (key === "visualizer/intensity" && typeof value === "number" && Number.isFinite(value)) {
+      settings.intensity = Math.max(0, Math.min(200, value));
+      setAtmosphereIntensity(settings.intensity);
+    }
     void loadSettings().then(() => {
       colorKey = null;
+      setAtmosphereIntensity(settings.intensity);
       if (!settings.waves && !settings.button) unmount();
       start();
     });

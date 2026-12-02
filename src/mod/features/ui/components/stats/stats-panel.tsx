@@ -128,7 +128,14 @@ function PeriodSelect(props: { period: Period; onChange: (period: Period) => voi
     };
   }, [open]);
 
-  const options: Array<Period | "sep"> = ["week", "month", "sep", ...months.map((m) => `month:${m}` as Period), "sep", "all"];
+  const options: Array<Period | "sep"> = [
+    "week",
+    "month",
+    "sep",
+    ...months.map((m) => `month:${m}` as Period),
+    "sep",
+    "all",
+  ];
   let index = 0;
 
   const choose = (next: Period) => {
@@ -363,7 +370,10 @@ function DeltaPill(props: { summary: Summary }) {
   const { prevTotalSec, totalSec, compareLabel, compareHint } = props.summary;
   if (!prevTotalSec || !compareLabel) return null;
   const pct = Math.round(((totalSec - prevTotalSec) / prevTotalSec) * 100);
-  const text = pct === 0 ? `как и ${compareLabel.replace(/^к /, "по ")}` : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}% ${compareLabel}`;
+  const text =
+    pct === 0
+      ? `как и ${compareLabel.replace(/^к /, "по ")}`
+      : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}% ${compareLabel}`;
 
   return (
     <span className="ymm-delta" data-down={pct < 0} title={`${compareHint}: ${formatDuration(prevTotalSec)}`}>
@@ -414,7 +424,12 @@ function StatCard(props: { icon: ReactNode; label: string; value: number }) {
 
 // ===================== Любимое =====================
 
-function PlayCircle(props: { track: TrackStat; current: boolean; playing: boolean; onPlay: (track: TrackStat) => void }) {
+function PlayCircle(props: {
+  track: TrackStat;
+  current: boolean;
+  playing: boolean;
+  onPlay: (track: TrackStat) => void;
+}) {
   const active = props.current && props.playing;
   return (
     <button
@@ -624,7 +639,8 @@ function HistoryList(props: {
       {props.days.slice(0, limit).map((day, i) => {
         const name = dayName(day.date);
         const month = day.key.slice(0, 7);
-        const showMonth = month !== lastMonth && (lastMonth !== "" || props.days.some((d) => d.key.slice(0, 7) !== month));
+        const showMonth =
+          month !== lastMonth && (lastMonth !== "" || props.days.some((d) => d.key.slice(0, 7) !== month));
         lastMonth = month;
         const more = day.trackCount - day.tracks.length;
 
@@ -694,7 +710,11 @@ function OverviewView(props: ViewProps) {
       </Rise>
       <div className="ymm-area-stats">
         <Rise index={1}>
-          <StatCard icon={<ChartNoAxesColumnIncreasing aria-hidden="true" />} label="Прослушиваний" value={summary.totalPlays} />
+          <StatCard
+            icon={<ChartNoAxesColumnIncreasing aria-hidden="true" />}
+            label="Прослушиваний"
+            value={summary.totalPlays}
+          />
         </Rise>
         <Rise index={2}>
           <StatCard icon={<Layers aria-hidden="true" />} label="Уникальных треков" value={summary.uniqueTracks} />
@@ -945,7 +965,7 @@ function PanelContent(props: { closing: boolean; onClose: () => void }) {
       data-dock={!nativePlayerBar}
       className="ymm-stats-root fixed inset-x-0 z-[99980] flex overflow-hidden outline-none"
       style={{
-        top: "var(--ym-spacer-size-xxxl, 0px)",
+        top: "0px",
         // Родную панель плеера оставляем открытой. Там, где её нет («Моя волна»), панель доходит до низа
         // и показывает свой мини-плеер
         bottom: nativePlayerBar ? "calc(var(--player-bar-height, 5rem) + var(--gap-between-contents, 0.75rem))" : "0px",

@@ -1,13 +1,17 @@
 // Получение текста трека: кэш, затем несколько источников.
-// Сначала параллельно LRCLIB и Deezer, если синхронизированного текста нет - ещё NetEase и Genius.
-// Из всех ответов выбирается лучший: время каждого слова > синхронизированные строки > обычный текст.
+// Готовые метки слов имеют приоритет над строками. Никакого локального распознавания аудио.
 
 import { cacheGet, cacheSet, type CacheEntry } from "./cache";
 import { lookup, TransientError } from "./lrclib";
-import { parseLrc } from "./lrc";
+import { parseLrc, stripWordTags } from "./lrc";
 import { lookupDeezer } from "./sources/deezer";
 import { lookupGenius } from "./sources/genius";
+import { lookupKugou } from "./sources/kugou";
+import { lookupMusixmatch } from "./sources/musixmatch";
 import { lookupNetease } from "./sources/netease";
+import { lookupQq } from "./sources/qq";
+import { lyricsfileToLrc } from "./sources/word-formats";
+import { lookupYandex } from "./sources/yandex";
 import type { SourceId, SourceResult } from "./sources/types";
 import type { TrackInfo } from "./track";
 
@@ -19,8 +23,8 @@ const SOURCE_TIMEOUT_MS = 9000;
 const inflight = new Map<string, Promise<CacheEntry>>();
 const cooldown = new Map<string, { until: number; message: string }>();
 
-// При равном качестве: LRCLIB сверяет длительность трека точнее всех, Genius - только текст
-const PRIORITY: SourceId[] = ["lrclib", "deezer", "netease", "genius"];
+// При равном качестве предпочитаем прямые источники, Genius используем только для обычного текста
+const PRIORITY: SourceId[] = ["yandex", "lrclib", "qq", "kugou", "musixmatch", "netease", "deezer", "genius"];
 
 type Attempt = { results: SourceResult[]; failed: SourceId[] };
 
@@ -45,11 +49,14 @@ async function fromLrclib(track: TrackInfo): Promise<SourceResult | null> {
   if (result.kind === "miss") return null;
   const item = result.item;
   const matched = { title: item.trackName, artist: item.artistName, duration: item.duration };
-  const synced = item.syncedLyrics && parseLrc(item.syncedLyrics).length > 0 ? item.syncedLyrics : undefined;
+  const wordLrc = item.lyricsfile
+    ? lyricsfileToLrc(item.lyricsfile, { title: item.trackName, artist: item.artistName })
+    : null;
+  const synced = wordLrc ?? (item.syncedLyrics && parseLrc(item.syncedLyrics).length > 0 ? item.syncedLyrics : undefined);
   return {
     source: "lrclib",
     lrc: synced,
-    wordLevel: !!synced && /<\d{1,3}:\d{2}/.test(synced),
+    wordLevel: !!wordLrc,
     plain: item.plainLyrics ?? undefined,
     instrumental: result.kind === "instrumental" || (!!item.instrumental && !synced && !item.plainLyrics),
     matched,
@@ -57,9 +64,13 @@ async function fromLrclib(track: TrackInfo): Promise<SourceResult | null> {
 }
 
 const LOOKUPS: Record<SourceId, (track: TrackInfo) => Promise<SourceResult | null>> = {
+  yandex: lookupYandex,
   lrclib: fromLrclib,
   deezer: lookupDeezer,
+  musixmatch: lookupMusixmatch,
   netease: lookupNetease,
+  qq: lookupQq,
+  kugou: lookupKugou,
   genius: lookupGenius,
 };
 
@@ -76,20 +87,28 @@ async function run(track: TrackInfo, sources: SourceId[], attempt: Attempt) {
   });
 }
 
-function rank(result: SourceResult): number {
-  if (result.lrc && parseLrc(result.lrc).length > 0) return result.wordLevel ? 3 : 2;
-  if (result.plain) return 1;
-  return 0;
+export function hasExactWords(result: SourceResult, track: TrackInfo): boolean {
+  if (!result.wordLevel || !result.lrc) return false;
+  if (track.durationSec && result.matched.duration && Math.abs(track.durationSec - result.matched.duration) > 2) {
+    return false;
+  }
+  const lines = parseLrc(result.lrc).filter((line) => line.text);
+  return lines.length >= 2 && lines.every((line) => !!line.wordTimes?.length);
 }
 
-function pickResult(results: SourceResult[]): SourceResult | null {
+function rank(result: SourceResult, track: TrackInfo): number {
+  if (!result.lrc || parseLrc(result.lrc).length === 0) return result.plain ? 1 : 0;
+  return hasExactWords(result, track) ? 3 : 2;
+}
+
+function pickResult(results: SourceResult[], track: TrackInfo): SourceResult | null {
   let best: SourceResult | null = null;
   for (const result of results) {
-    if (rank(result) === 0) continue;
+    if (rank(result, track) === 0) continue;
     if (
       !best ||
-      rank(result) > rank(best) ||
-      (rank(result) === rank(best) && PRIORITY.indexOf(result.source) < PRIORITY.indexOf(best.source))
+      rank(result, track) > rank(best, track) ||
+      (rank(result, track) === rank(best, track) && PRIORITY.indexOf(result.source) < PRIORITY.indexOf(best.source))
     ) {
       best = result;
     }
@@ -97,45 +116,53 @@ function pickResult(results: SourceResult[]): SourceResult | null {
   return best;
 }
 
-function toEntry(attempt: Attempt): CacheEntry {
-  const best = pickResult(attempt.results);
+function toEntry(attempt: Attempt, track: TrackInfo): CacheEntry {
+  const best = pickResult(attempt.results, track);
   const now = Date.now();
 
   if (!best) {
     const instrumental = attempt.results.find((result) => result.instrumental);
-    if (instrumental) return { v: 2, kind: "instrumental", source: instrumental.source, matched: instrumental.matched, fetchedAt: now };
-    return { v: 2, kind: "miss", fetchedAt: now };
+    if (instrumental)
+      return { v: 7, kind: "instrumental", source: instrumental.source, matched: instrumental.matched, fetchedAt: now };
+    return { v: 7, kind: "miss", fetchedAt: now };
   }
 
   // Обычный текст берём из любого источника: пригодится для полноэкранного плеера и как запасной вариант
-  const plain = best.plain ?? PRIORITY.map((id) => attempt.results.find((result) => result.source === id && result.plain)?.plain).find(Boolean);
+  const plain =
+    best.plain ??
+    PRIORITY.map((id) => attempt.results.find((result) => result.source === id && result.plain)?.plain).find(Boolean);
 
-  if (rank(best) >= 2) {
-    return { v: 2, kind: "synced", source: best.source, wordLevel: !!best.wordLevel, lrc: best.lrc, plain, matched: best.matched, fetchedAt: now };
+  if (rank(best, track) >= 2) {
+    const exact = hasExactWords(best, track);
+    return {
+      v: 7,
+      kind: "synced",
+      source: best.source,
+      wordLevel: exact,
+      lrc: exact ? best.lrc : stripWordTags(best.lrc!),
+      plain,
+      matched: best.matched,
+      fetchedAt: now,
+    };
   }
-  return { v: 2, kind: "plain", source: best.source, plain, matched: best.matched, fetchedAt: now };
+  return { v: 7, kind: "plain", source: best.source, plain, matched: best.matched, fetchedAt: now };
 }
 
 async function fetchEntry(track: TrackInfo): Promise<{ entry: CacheEntry; cacheable: boolean }> {
   const attempt: Attempt = { results: [], failed: [] };
 
-  await run(track, ["lrclib", "deezer"], attempt);
-  let best = pickResult(attempt.results);
+  await run(track, ["yandex", "lrclib", "deezer", "musixmatch", "netease", "qq", "kugou"], attempt);
+  const best = pickResult(attempt.results, track);
 
-  if (!best || rank(best) < 2) {
-    const more: SourceId[] = ["netease"];
-    if (!best) more.push("genius");
-    await run(track, more, attempt);
-    best = pickResult(attempt.results);
-  }
+  if (!best || rank(best, track) < 2) await run(track, ["genius"], attempt);
 
-  const entry = toEntry(attempt);
+  const entry = toEntry(attempt, track);
   if (entry.kind === "miss" && attempt.failed.length > 0) {
     throw new TransientError("Не удалось получить ответ от источников текстов");
   }
 
-  // Если упал LRCLIB или Deezer, а нашёлся только обычный текст, не запоминаем: в следующий раз может найтись синхронизированный
-  const cacheable = entry.kind === "synced" || attempt.failed.length === 0;
+  // Не запоминаем неполный результат после сбоя: при следующем открытии снова ищем готовые слова
+  const cacheable = (entry.kind === "synced" && !!entry.wordLevel) || attempt.failed.length === 0;
   return { entry, cacheable };
 }
 

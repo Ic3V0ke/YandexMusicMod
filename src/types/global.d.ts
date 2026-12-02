@@ -35,6 +35,16 @@ declare global {
         statusText?: string;
         headers?: any;
       }>;
+      decodeQrc?: (hex: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+      downloadUpdate: (asset: {
+        url: string;
+        name: string;
+        size: number;
+        sha256: string | null;
+      }) => Promise<{ ok: boolean; path?: string; error?: string }>;
+      installUpdate: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
+      openRelease: (url: string) => Promise<{ ok: boolean; error?: string }>;
+      onUpdateProgress?: (cb: (event: unknown, progress: { loaded: number; total: number }) => void) => () => void;
     };
     VERSION: string;
     __getPlayerState: () => any;

@@ -9,6 +9,7 @@ import { If } from "@ui/components/ui/if";
 import { Segmented } from "@ui/components/design/design";
 
 import { cacheClear } from "~/mod/features/lyrics/cache";
+import { clearTranslationCache } from "~/mod/features/lyrics/translation";
 
 import { MicVocal, RotateCcw, Trash2 } from "lucide-react";
 
@@ -53,7 +54,8 @@ export function Lyrics() {
       const storedOffset = Number(await window.yandexMusicMod.getStorageValue("lyrics/offsetMs")) || 0;
       const storedEnabled = (await window.yandexMusicMod.getStorageValue("lyrics/enabled")) === false ? false : true;
       const storedBlur = (await window.yandexMusicMod.getStorageValue("lyrics/blur")) === false ? false : true;
-      const storedCoverColor = (await window.yandexMusicMod.getStorageValue("lyrics/coverColor")) === false ? false : true;
+      const storedCoverColor =
+        (await window.yandexMusicMod.getStorageValue("lyrics/coverColor")) === false ? false : true;
       const storedWordMode = (await window.yandexMusicMod.getStorageValue("lyrics/wordMode")) === false ? false : true;
       const storedFx = await window.yandexMusicMod.getStorageValue("lyrics/fxIntensity");
       const storedScenes = (await window.yandexMusicMod.getStorageValue("lyrics/scenes")) === false ? false : true;
@@ -82,8 +84,8 @@ export function Lyrics() {
   return (
     <ExpandableCard
       title="Тексты песен"
-      subtitle="Синхронизация через LRCLIB"
-      badge={enabled ? "LRCLIB" : undefined}
+      subtitle="Синхронизация и русские переводы"
+      badge={enabled ? "Тексты" : undefined}
       icon={<MicVocal />}
     >
       <div className="flex flex-col gap-4 pt-2 px-3">
@@ -101,6 +103,12 @@ export function Lyrics() {
           <p className="ml-2 text-[13px] leading-snug text-muted-foreground">
             Кнопка текста появляется в панели плеера рядом с громкостью. Строки подсвечиваются в такт музыке, а по
             нажатию на строку трек перематывается к ней.
+          </p>
+          <p className="ml-2 text-[13px] leading-snug text-muted-foreground">
+            В английских текстах есть кнопка «Перевести на русский»: она ищет готовые переводы людей на Genius, без
+            API-ключей. Качество и рифма зависят от автора перевода. Попрыгунчик переносит на русские слова длительности
+            и паузы оригинального пения; это приблизительный ритм. Если строки не совпали, перевод показывается без
+            синхронизации. Кнопка «Оригинал» возвращает английский текст.
           </p>
 
           <div className="flex flex-col">
@@ -158,7 +166,6 @@ export function Lyrics() {
             </If>
 
             <If condition={wordMode || scenes}>
-
               <span className="ml-1 text-[12.5px] font-medium text-muted-foreground">Сила эффектов</span>
               <Segmented
                 ariaLabel="Сила эффектов"
@@ -229,6 +236,7 @@ export function Lyrics() {
             onClick={async () => {
               setClearing(true);
               await cacheClear();
+              await clearTranslationCache();
               setClearing(false);
               toast.success("Кэш текстов очищен");
             }}

@@ -3,7 +3,7 @@
 // Без Плюса /tracks/{id}/lyrics отвечает нормально, но по ссылке downloadUrl лежит заглушка
 // "[00:01.00] Подключите подписку на Плюс, чтобы видеть тексты песен" - её и показывал полноэкранный плеер.
 // Здесь ссылка помечается айди трека, а при загрузке файла заглушка заменяется текстом из источников мода
-// (LRCLIB, Deezer, NetEase, Genius: тот же поиск и кэш, что у панели текста). Настоящий текст для владельцев
+// (LRCLIB, Deezer, Musixmatch, NetEase, QQ Music, Kugou, Genius: тот же поиск и кэш, что у панели текста). Настоящий текст для владельцев
 // Плюса не трогается. Текст без таймкодов получает примерное время строк, как в панели мода.
 
 import { onFetchOverride, onYandexApiResponse } from "~/mod/features/utils/utils";
@@ -111,7 +111,7 @@ async function buildReplacement(trackId: string, format: string): Promise<string
   if (entry?.plain) return entry.plain;
   if (entry?.kind === "synced" && entry.lrc) return stripTimestamps(entry.lrc);
   if (entry?.kind === "instrumental") return "Инструментальная композиция";
-  return "Текст не найден ни в LRCLIB, ни в Deezer, NetEase и Genius.\nЯндекс показывает свои тексты только с подпиской Плюс.";
+  return "Текст не найден ни в Яндексе, LRCLIB, Deezer, Musixmatch, NetEase, QQ Music, Kugou и Genius.\nЯндекс показывает свои тексты только с подпиской Плюс.";
 }
 
 // 1. Пометить ссылку на файл текста айди трека и форматом. Часть после # на сервер не уходит
@@ -134,6 +134,7 @@ onYandexApiResponse("/lyrics?", async function (response: any) {
 // 2. Подменить заглушку при загрузке файла текста
 onFetchOverride("music-lyric.", async function (url: string, doFetch: () => Promise<Response>) {
   const hash = url.split("#")[1] ?? "";
+  if (hash === "ymmod-native-source") return doFetch();
   const marker = hash.startsWith(MARK) ? decodeURIComponent(hash.slice(MARK.length)) : null;
 
   let response: Response | null = null;

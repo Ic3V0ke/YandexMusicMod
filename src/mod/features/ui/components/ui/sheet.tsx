@@ -29,7 +29,7 @@ function SheetOverlay({ className, ...props }: React.ComponentProps<typeof Sheet
         className,
       )}
       style={{
-        top: "var(--ym-spacer-size-xxxl)",
+        top: "0px",
       }}
       {...props}
     />

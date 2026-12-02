@@ -4,6 +4,7 @@ import { ExpandableCard } from "@ui/components/ui/expandable-card";
 import { SwitchRow } from "@ui/components/ui/switch-row";
 import { If } from "@ui/components/ui/if";
 import { Segmented } from "@ui/components/design/design";
+import { Slider } from "@ui/components/ui/slider";
 
 import { AudioWaveform } from "lucide-react";
 
@@ -26,6 +27,7 @@ export function Visualizer() {
   const [button, setButton] = useState(true);
   const [power, setPower] = useState<Power>("juicy");
   const [palette, setPalette] = useState<Palette>("track");
+  const [intensity, setIntensity] = useState(100);
 
   useEffect(() => {
     (async () => {
@@ -35,6 +37,8 @@ export function Visualizer() {
       const savedPower = await get("power");
       setPower(savedPower === "soft" || savedPower === "hard" ? savedPower : "juicy");
       setPalette((await get("palette")) === "amber" ? "amber" : "track");
+      const savedIntensity = await get("intensity");
+      setIntensity(typeof savedIntensity === "number" && Number.isFinite(savedIntensity) ? savedIntensity : 100);
     })();
   }, []);
 
@@ -96,6 +100,28 @@ export function Visualizer() {
                 save("palette", value);
               }}
             />
+          </div>
+
+          <div className="flex flex-col gap-2 pb-1">
+            <div className="ml-1 flex items-center justify-between gap-3">
+              <span className="text-[12.5px] font-medium text-muted-foreground">Интенсивность фона</span>
+              <span className="text-xs font-semibold tabular-nums text-foreground">{intensity}%</span>
+            </div>
+            <Slider
+              value={[intensity]}
+              min={0}
+              max={200}
+              step={5}
+              aria-label="Интенсивность фоновой анимации"
+              onValueChange={(value) => {
+                const next = value[0]!;
+                setIntensity(next);
+                save("intensity", next);
+              }}
+            />
+            <span className="ml-1 text-[11px] text-muted-foreground">
+              100% — обычный вид, больше — ярче и насыщеннее
+            </span>
           </div>
         </If>
       </div>

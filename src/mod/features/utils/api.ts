@@ -25,9 +25,10 @@ export enum QualityEnum {
 
 // Версия клиента для заголовка X-Yandex-Music-Client. window.VERSION в новых сборках приложения нет,
 // а с "YandexMusicDesktopAppWindows/undefined" get-file-info отвечает 403 not-allowed на каждый трек
-const FALLBACK_APP_VERSION = "5.124.1";
+const FALLBACK_APP_VERSION = "5.130.1";
 
 export function getAppVersion(): string {
+  if (typeof window === "undefined") return FALLBACK_APP_VERSION;
   const candidates = [
     (window as any).musicDesktop?.runtime?.version,
     (window as any).VERSION,
@@ -518,7 +519,8 @@ export async function getYandexLyrics(track: any): Promise<YandexLyrics | null> 
       const downloadUrl = data?.downloadUrl;
       if (typeof downloadUrl !== "string" || !downloadUrl) continue;
 
-      const text = (await fetchText(downloadUrl))?.replace(/^\ufeff/, "").trim();
+      const sourceUrl = `${downloadUrl.split("#")[0]}#ymmod-native-source`;
+      const text = (await fetchText(sourceUrl))?.replace(/^\ufeff/, "").trim();
       if (!text) continue;
       // \u0417\u0430\u0433\u043b\u0443\u0448\u043a\u0430 \u0432\u043c\u0435\u0441\u0442\u043e \u0442\u0435\u043a\u0441\u0442\u0430: \u0431\u0435\u0437 \u041f\u043b\u044e\u0441\u0430 \u043e\u043d\u0430 \u043f\u0440\u0438\u0445\u043e\u0434\u0438\u0442 \u0434\u043b\u044f \u043b\u044e\u0431\u043e\u0433\u043e \u0444\u043e\u0440\u043c\u0430\u0442\u0430, \u0434\u0430\u043b\u044c\u0448\u0435 \u0441\u043f\u0440\u0430\u0448\u0438\u0432\u0430\u0442\u044c \u0431\u0435\u0441\u0441\u043c\u044b\u0441\u043b\u0435\u043d\u043d\u043e
       if (isPaywallLyrics(text)) return null;

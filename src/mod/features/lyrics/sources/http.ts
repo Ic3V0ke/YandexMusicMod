@@ -1,5 +1,5 @@
 // Запросы источников текстов. Идут через main процесс: там нет CORS и можно задать User-Agent и Referer,
-// которых требуют Deezer, NetEase и Genius. Если мост недоступен, пробуем обычный fetch.
+// которых требуют Deezer, Musixmatch, NetEase и Genius. Если мост недоступен, пробуем обычный fetch.
 
 import { TransientError } from "../lrclib";
 

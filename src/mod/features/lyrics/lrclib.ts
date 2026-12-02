@@ -18,6 +18,8 @@ export type LrclibItem = {
   instrumental?: boolean;
   plainLyrics?: string | null;
   syncedLyrics?: string | null;
+  hasWordSync?: boolean;
+  lyricsfile?: string | null;
 };
 
 export type LookupResult =
@@ -43,7 +45,7 @@ type IpcAxios = (config: Record<string, unknown>) => Promise<{
   headers?: Record<string, unknown>;
 }>;
 
-const USER_AGENT = `YandexMusicBetaMod/${import.meta.env.VITE_MOD_VERSION ?? "dev"} (https://github.com/Stephanzion/YandexMusicBetaMod)`;
+const USER_AGENT = `YandexMusicBetaMod/${import.meta.env?.VITE_MOD_VERSION ?? "dev"} (https://github.com/Stephanzion/YandexMusicBetaMod)`;
 
 let failStreak = 0;
 let blockedUntil = 0;
@@ -156,6 +158,8 @@ function asItem(value: any): LrclibItem | null {
     instrumental: !!value.instrumental,
     plainLyrics: typeof value.plainLyrics === "string" && value.plainLyrics.trim() ? value.plainLyrics : null,
     syncedLyrics: typeof value.syncedLyrics === "string" && value.syncedLyrics.trim() ? value.syncedLyrics : null,
+    hasWordSync: !!value.hasWordSync,
+    lyricsfile: typeof value.lyricsfile === "string" && value.lyricsfile.trim() ? value.lyricsfile : null,
   };
 }
 
@@ -215,9 +219,16 @@ export async function lookup(info: MatchInfo): Promise<LookupResult> {
       }
     }
 
-    const best = pickBest(info, candidates);
+    const best =
+      pickBest(
+        info,
+        candidates.filter((item) => item.hasWordSync && item.lyricsfile),
+      ) ?? pickBest(info, candidates);
     if (best) {
-      outcome = best.instrumental && !best.syncedLyrics && !best.plainLyrics ? { kind: "instrumental", item: best } : { kind: "found", item: best };
+      outcome =
+        best.instrumental && !best.syncedLyrics && !best.plainLyrics
+          ? { kind: "instrumental", item: best }
+          : { kind: "found", item: best };
       break;
     }
   }

@@ -86,6 +86,10 @@ export function parseLrc(raw: string): LyricLine[] {
   return lines;
 }
 
+export function stripWordTags(raw: string): string {
+  return raw.replace(WORD_TAG, "");
+}
+
 /** Обычный текст разбивается на строки, абзацы разделяются пустой строкой */
 export function parsePlain(raw: string): string[] {
   const lines: string[] = [];
