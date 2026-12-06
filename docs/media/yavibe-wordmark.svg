@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="270" viewBox="0 0 960 270" role="img" aria-labelledby="name">
+<title id="name">YAVIBE 2.0 — A New Era</title>
+<defs><linearGradient id="glass" x2="1" y2="1"><stop stop-color="#0b1429"/><stop offset="1" stop-color="#282052"/></linearGradient><linearGradient id="pulse"><stop stop-color="#8ef4ec"/><stop offset="1" stop-color="#c5a3ff"/></linearGradient></defs>
+<rect width="960" height="270" rx="35" fill="url(#glass)"/>
+<path d="M56 126h22l12-30 17 64 18-88 20 57 11-27 14 24h24" stroke="url(#pulse)" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="225" y="146" font-family="Segoe UI, sans-serif" fill="#faf6ff" font-weight="700" font-size="82" letter-spacing="10">YAVIBE</text>
+<text x="231" y="198" font-family="Segoe UI, sans-serif" fill="#c6cbef" font-size="25" letter-spacing="7">2.0  /  A NEW ERA</text>
+</svg>
