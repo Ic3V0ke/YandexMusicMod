@@ -46,6 +46,8 @@ function Slider({
           data-slot="slider-thumb"
           key={index}
           aria-label={props["aria-label"]}
+          aria-labelledby={props["aria-labelledby"]}
+          aria-valuetext={props["aria-valuetext"]}
           className="ymd-slider-thumb disabled:pointer-events-none"
         />
       ))}

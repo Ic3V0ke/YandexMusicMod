@@ -18,6 +18,26 @@ const SECTION_GAP = 6;
 
 export type Anchor = { index: number; t: number };
 
+const sectionLabel = /^(?:\[(?:verse|chorus|pre.chorus|intro|outro|bridge|hook|instrumental|куплет|припев|бридж|вступление|проигрыш|аутро)(?:[\s\d.:–—-].*)?\])$/iu;
+
+/** Genius-style headings are structural cues, not words that were sung. */
+export function plainVocalLines(lines: string[]): string[] {
+  return lines.map(line => sectionLabel.test(line.trim()) ? "" : line.trim());
+}
+
+export function canEstimateUntimedLyrics(lines: string[], durationMs: number, anchors: Anchor[] = []): boolean {
+  const sung = lines.filter(line => /[\p{L}\p{N}]/u.test(line));
+  if (!Number.isFinite(durationMs) || durationMs < 8_000 || durationMs > 3600_000 || sung.length < 2 || sung.length > 650) return false;
+  if (anchors.some(anchor => Number.isInteger(anchor.index) && anchor.index >= 0 && anchor.index < lines.length &&
+      !!lines[anchor.index]?.trim() && anchor.t >= 0 && anchor.t < durationMs)) return true;
+  if (sung.length < 4 || durationMs < 30_000) return false;
+  const [start, end] = vocalRange(durationMs);
+  const units = sung.reduce((sum, line) => sum + lineWeight(line), 0);
+  const millisecondsPerUnit = (end - start) / units;
+  // A fragment, broken text, or implausibly dense transcription isn't a vocal clock.
+  return millisecondsPerUnit >= 50 && millisecondsPerUnit <= 650;
+}
+
 function lineWeight(text: string): number {
   if (!text.trim()) return SECTION_GAP;
   const syllables = text
@@ -40,14 +60,14 @@ function vocalRange(durationMs: number): [number, number] {
  */
 export function estimateTimes(lines: string[], durationMs: number, anchors: Anchor[]): LyricLine[] {
   const count = lines.length;
-  const weights = lines.map(lineWeight);
+  const weights = lines.map((line, i) => line || (i > 0 && lines[i - 1]) ? lineWeight(line) : 0);
   const starts = new Array<number>(count);
   const [vocalStart, vocalEnd] = vocalRange(durationMs);
 
   // Опорные точки: начало пения, якоря пользователя, конец пения. Якорь может стоять и на последней строке
   const points: Anchor[] = [{ index: 0, t: vocalStart }];
   for (const anchor of [...anchors].sort((a, b) => a.index - b.index)) {
-    if (anchor.index < 0 || anchor.index >= count) continue;
+    if (!Number.isInteger(anchor.index) || anchor.index < 0 || anchor.index >= count || !Number.isFinite(anchor.t) || anchor.t < 0 || anchor.t >= durationMs || !lines[anchor.index]?.trim()) continue;
     const last = points[points.length - 1]!;
     if (anchor.index === last.index) {
       points[points.length - 1] = anchor;
@@ -76,13 +96,13 @@ export function estimateTimes(lines: string[], durationMs: number, anchors: Anch
     } else {
       // После последней отметки оставшиеся строки растягиваются до конца пения
       // (по замерам это точнее, чем продолжать темп предыдущего участка)
-      unit = (Math.max(from.t + 1000, vocalEnd) - from.t) / Math.max(1, weightBetween(from.index, count));
+      unit = (Math.min(durationMs, Math.max(from.t + 1000, vocalEnd)) - from.t) / Math.max(1, weightBetween(from.index, count));
       end = count;
     }
     let cursor = from.t;
     for (let i = from.index; i < end; i++) {
       starts[i] = cursor;
-      cursor += weights[i]! * Math.max(40, unit);
+      cursor += weights[i]! * Math.max(0, unit);
     }
   }
 

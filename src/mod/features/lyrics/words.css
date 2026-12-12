@@ -18,7 +18,7 @@
 }
 
 /* В режиме слов свечение рисуют сами слова, а не строка */
-.ymml-root[data-words="true"] .ymml-line.is-active {
+.ymml-root[data-words="true"] .ymml-line.is-active[data-word-timing] {
   text-shadow: none;
 }
 
@@ -27,7 +27,9 @@
 
   position: relative;
   display: inline-block;
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   /* Пружинит от низа букв, как будто стоит на строке */
   transform-origin: 50% 88%;
   /* Спетое слово остывает медленно */
@@ -61,10 +63,10 @@
     0 0 0.3em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 140%), transparent),
     0 0 0.9em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 90%), transparent),
     0 0 2em color-mix(in srgb, var(--glow) calc(var(--ymw-glow) * 40%), transparent);
-  transition:
-    color 0.06s linear,
-    text-shadow 0.06s linear;
+  transition: none;
 }
+
+.ymml-root[data-clock-coarse] .ymml-line.is-active .ymw { color: inherit; text-shadow: none; }
 
 /* Громкие слова (капс, восклицание) светятся сильнее */
 .ymml-line.is-active .ymw.is-loud.is-cur {
@@ -109,7 +111,6 @@
 }
 
 .ymml-root[data-words="false"] .ymml-ball,
-.ymml-root[data-approx="true"] .ymml-ball,
 .ymml-root:not([data-open="true"]) .ymml-ball {
   display: none;
 }
@@ -119,8 +120,7 @@
     transition: none;
   }
 
-  .ymml-stage,
-  .ymml-ball {
+  .ymml-stage {
     display: none;
   }
 }

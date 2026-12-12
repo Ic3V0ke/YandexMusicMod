@@ -1,3 +1,4 @@
+import { describeUpdateFailure, type UpdatePhase } from "./errors";
 import { getAppVersion } from "~/mod/features/utils/api";
 import { fetchLatestRelease, isUpdateAvailable, type ReleaseInfo } from "./github";
 
@@ -79,11 +80,7 @@ class UpdatesService {
       });
       if (show && this.autoEnabled) await this.startUpdate();
     } catch (error) {
-      this.emit({
-        status: "error",
-        error: error instanceof Error ? error.message : String(error),
-        lastChecked: Date.now(),
-      });
+      this.reportFailure(error, "check");
     }
   }
 
@@ -91,14 +88,16 @@ class UpdatesService {
     const { latest: release, status } = this.snapshot;
     if (status !== "available" || !release) return;
     this.emit({ status: "downloading", progress: 0, error: null });
+    let phase: UpdatePhase = "download";
     try {
       const result = await window.yandexMusicMod.downloadUpdate(release.asset);
       if (!result.ok || !result.path) throw new Error(result.error || "Не удалось скачать установщик");
+      phase = "install";
       this.emit({ status: "installing", progress: 100 });
       const installed = await window.yandexMusicMod.installUpdate(result.path);
       if (!installed.ok) throw new Error(installed.error || "Не удалось запустить установщик");
     } catch (error) {
-      this.emit({ status: "error", error: error instanceof Error ? error.message : String(error) });
+      this.reportFailure(error, phase);
     }
   }
 
@@ -112,6 +111,13 @@ class UpdatesService {
 
   openRelease(): void {
     if (this.snapshot.latest) void window.yandexMusicMod.openRelease(this.snapshot.latest.url);
+  }
+
+  private reportFailure(error: unknown, phase: UpdatePhase) {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const { message, diagnostic } = describeUpdateFailure(error, phase, offline);
+    console.warn("[YAVIBE Updates] Operation failed", diagnostic);
+    this.emit({ status: "error", error: message, ...(phase === "check" ? { lastChecked: Date.now() } : {}) });
   }
 
   private setProgress(progress: { loaded: number; total: number }): void {

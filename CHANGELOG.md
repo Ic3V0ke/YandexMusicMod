@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.0.0 · A New Era (кандидат / candidate)
+## YAVIBE 2.0.1 | Together & Time Lab Hotfix
+
+Скорость в Together задаёт ведущий. Участники могут независимо менять сохранение тональности, реверберацию и Audio Lab. После выхода возвращается личная скорость. Для изменения темпа всем нужна 2.0.1. При подключении 2.0.0 комната временно работает на 1×. Переход CLASSIC запускает ведущий.
+
+The host sets the room tempo. Everyone can adjust pitch preservation, reverb and Audio Lab locally. Leaving restores personal playback speed. All participants need 2.0.1 for variable tempo. Rooms with a 2.0.0 client temporarily use 1×. The host controls CLASSIC transitions.
+
+## 2.0.0 · A New Era
 
 Сравнение с публичной v1.0.3. Основа остаётся 5.130.1.
 

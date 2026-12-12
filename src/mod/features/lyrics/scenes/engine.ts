@@ -399,6 +399,7 @@ export class SceneStage {
   private layout: StageLayout = { width: 0, height: 0, x: 0, y: 0, size: 240 };
   private seed = 1;
   private lastNow = 0;
+  private paused = false;
 
   power = 1;
   onImpact: ((strength: number) => void) | null = null;
@@ -478,8 +479,17 @@ export class SceneStage {
     return this.live.length > 0;
   }
 
+  setPaused(paused: boolean) {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.raf) cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    } else if (this.live.length || this.flashes.length) this.start();
+  }
+
   private start() {
-    if (this.raf) return;
+    if (this.raf || this.paused) return;
     this.lastNow = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }

@@ -1,82 +1,89 @@
-import { useEffect, useState } from "react";
-
-import { ExpandableCard } from "@ui/components/ui/expandable-card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui/components/ui/select";
-import { SwitchRow } from "@ui/components/ui/switch-row";
-import { If } from "@ui/components/ui/if";
-
+import { useSyncExternalStore } from "react";
 import { Sparkles } from "lucide-react";
 
-type AnimationLevel = "off" | "soft" | "full";
+import { ExpandableCard } from "@ui/components/ui/expandable-card";
+import { Button } from "@ui/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui/components/ui/select";
+import { SwitchRow } from "@ui/components/ui/switch-row";
+import { getMotionPreferences, subscribeMotion } from "~/mod/features/app-animations/motion";
+import { setMotionOptions } from "~/mod/features/app-animations/app-animations";
+import { DEFAULT_MOTION, type AnimLevel } from "~/mod/features/app-animations/preferences";
 
-const levelLabels: Record<AnimationLevel, string> = {
-  off: "Выкл",
-  soft: "Мягко",
-  full: "Эффектно",
+const levels: Record<AnimLevel, string> = {
+  soft: "Мягкая",
+  full: "Сбалансированная",
+  strong: "Выразительная",
 };
-
-function parseLevel(value: unknown): AnimationLevel {
-  return value === "off" || value === "soft" ? value : "full";
-}
+const speedOptions = [.75, 1, 1.25, 1.5];
+const speedLabel = (speed: number) => `${Math.round(speed * 100)}%`;
 
 export function AppAnimations() {
-  const [animationsEnabled, setAnimationsEnabled] = useState(true);
-  const [animationsLevel, setAnimationsLevel] = useState<AnimationLevel>("full");
-
-  useEffect(() => {
-    (async () => {
-      setAnimationsEnabled((await window.yandexMusicMod.getStorageValue("animations/enabled")) === false ? false : true);
-      setAnimationsLevel(parseLevel(await window.yandexMusicMod.getStorageValue("animations/level")));
-    })();
-  }, []);
-
-  const active = animationsEnabled && animationsLevel !== "off";
+  const settings = useSyncExternalStore(subscribeMotion, getMotionPreferences);
+  const enabled = settings.enabled && settings.level !== "off";
+  const level = settings.level === "off" ? "full" : settings.level;
+  const speeds = speedOptions.includes(settings.speed) ? speedOptions : [...speedOptions, settings.speed].sort((a, b) => a - b);
 
   return (
     <ExpandableCard
       title="Анимации приложения"
-      subtitle="Переходы, смена трека и отклик кнопок"
-      badge={active ? levelLabels[animationsLevel] : undefined}
+      subtitle="Переходы, смена трека и отклик управления"
+      badge={enabled ? levels[level] : undefined}
       icon={<Sparkles />}
     >
-      <div className="flex flex-col gap-3 pt-2 px-3">
+      <div className="flex flex-col gap-3 pt-2 px-3" data-yavibe-motion-settings>
         <SwitchRow
           id="app-animations-toggle"
-          label="Анимировать интерфейс приложения"
-          checked={animationsEnabled}
-          onCheckedChange={(enabled) => {
-            setAnimationsEnabled(enabled);
-            window.yandexMusicMod.setStorageValue("animations/enabled", enabled);
-          }}
+          label="Анимации интерфейса"
+          checked={enabled}
+          onCheckedChange={(checked) => setMotionOptions(
+            checked && settings.level === "off" ? { enabled: true, level: "full" } : { enabled: checked },
+          )}
         />
 
-        <If condition={animationsEnabled}>
-          <div className="flex flex-col gap-1.5">
-            <span className="ml-1 text-[12.5px] font-medium text-muted-foreground">Интенсивность</span>
-            <Select
-              value={animationsLevel}
-              onValueChange={(value: string) => {
-                const level = parseLevel(value);
-                setAnimationsLevel(level);
-                window.yandexMusicMod.setStorageValue("animations/level", level);
-              }}
-            >
-              <SelectTrigger className="w-full text-foreground">
-                <SelectValue placeholder="Выбрать интенсивность" />
+        <div className="grid gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <label htmlFor="app-animations-intensity" className="ml-1 text-[12.5px] font-medium text-muted-foreground">
+              Интенсивность
+            </label>
+            <Select value={level} onValueChange={(value) => setMotionOptions({ level: value as AnimLevel })}>
+              <SelectTrigger id="app-animations-intensity" className="w-full text-foreground" size="sm">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(levelLabels) as AnimationLevel[]).map((level) => (
-                  <SelectItem key={level} value={level}>
-                    {levelLabels[level]}
-                  </SelectItem>
+                {(Object.keys(levels) as AnimLevel[]).map((value) => (
+                  <SelectItem key={value} value={value}>{levels[value]}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-        </If>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label htmlFor="app-animations-speed" className="ml-1 text-[12.5px] font-medium text-muted-foreground">
+              Скорость
+            </label>
+            <Select value={String(settings.speed)} onValueChange={(value) => setMotionOptions({ speed: Number(value) })}>
+              <SelectTrigger id="app-animations-speed" className="w-full text-foreground" size="sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {speeds.map((speed) => (
+                  <SelectItem key={speed} value={String(speed)}>{speedLabel(speed)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
 
-        <p className="px-1 text-[13px] leading-snug text-muted-foreground">
-          Если в системе включено уменьшение движения, анимации не показываются.
+        <SwitchRow
+          id="app-animations-reduced"
+          label="Уменьшить движение"
+          checked={settings.reduced}
+          onCheckedChange={(reduced) => setMotionOptions({ reduced })}
+        />
+        <Button type="button" variant="outline" className="yavibe-control w-full" onClick={() => setMotionOptions(DEFAULT_MOTION)}>
+          Сбросить настройки анимаций
+        </Button>
+        <p className="px-1 text-[12.5px] leading-snug text-muted-foreground">
+          Системная настройка уменьшения движения также учитывается.
         </p>
       </div>
     </ExpandableCard>

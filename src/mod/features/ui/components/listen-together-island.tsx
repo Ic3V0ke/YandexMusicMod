@@ -5,6 +5,7 @@ import { togetherService } from "~/mod/features/listen-together";
 import { coverUrl } from "~/mod/features/stats/playback";
 import { useListenTogether } from "@ui/hooks/use-listen-together";
 import { Cover } from "@ui/components/stats/cover";
+import { MotionPresence } from "../glass/motion-presence";
 
 export function ListenTogetherIsland() {
   const state = useListenTogether();
@@ -27,10 +28,10 @@ export function ListenTogetherIsland() {
     return () => clearTimeout(timer);
   }, [invite?.sessionId]);
 
-  if (!state.settings.enabled) return null;
+  if (!state.settings.enabled) return <MotionPresence>{null}</MotionPresence>;
 
   if (invite) {
-    return (
+    return <MotionPresence>{(
       <div className="ymt-island-root" role="dialog" aria-label="Приглашение послушать музыку вместе">
         <div className="ymt-island">
           <div className="ymt-island-invite">
@@ -77,12 +78,12 @@ export function ListenTogetherIsland() {
           </div>
         </div>
       </div>
-    );
+    )}</MotionPresence>;
   }
 
   if (session) {
     const cover = coverUrl(session.track?.cover ?? undefined, 200);
-    return (
+    return <MotionPresence>{(
       <div className="ymt-island-root" role="region" aria-label="Совместное прослушивание">
         <div className="ymt-island" data-compact={!expanded}>
           <button
@@ -118,7 +119,7 @@ export function ListenTogetherIsland() {
               />
             </div>
           </button>
-          {expanded && (
+          <MotionPresence>{expanded ? (
             <div className="ymt-island-details">
               <div className="ymt-island-members">
                 {session.members.length === 1
@@ -147,21 +148,21 @@ export function ListenTogetherIsland() {
                 </button>
               </div>
             </div>
-          )}
+          ) : null}</MotionPresence>
         </div>
       </div>
-    );
+    )}</MotionPresence>;
   }
 
   if (state.notice) {
-    return (
+    return <MotionPresence>{(
       <div className="ymt-island-root" role="status">
         <div className="ymt-island" data-compact="true">
           <div className="ymt-island-notice">{state.notice.text}</div>
         </div>
       </div>
-    );
+    )}</MotionPresence>;
   }
 
-  return null;
+  return <MotionPresence>{null}</MotionPresence>;
 }

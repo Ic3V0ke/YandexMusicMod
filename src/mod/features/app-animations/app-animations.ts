@@ -1,76 +1,66 @@
 import animationStyles from "./app-animations.css?inline";
 
-import { setLevel, type AnimLevel } from "./motion";
+import { configureMotion, getLevel, getMotionPreferences, subscribeMotion } from "./motion";
+import { DEFAULT_MOTION, MOTION_KEYS, parseMotionPreferences, type MotionPreferences } from "./preferences";
 import { startImageFade } from "./image-fade";
 import { startPageTransitions } from "./page-transitions";
 import { startPressFeedback } from "./press-feedback";
 import { startTrackChange } from "./track-change";
 
+const options = Object.keys(MOTION_KEYS) as (keyof MotionPreferences)[];
 const stylesheetName = "yandex-music-mod-app-animations-style";
+let stops: Array<() => void> = [];
 
-let stopCallbacks: Array<() => void> = [];
-
-async function readLevel(): Promise<AnimLevel | null> {
-  const enabled = (await window.yandexMusicMod.getStorageValue("animations/enabled")) === false ? false : true;
-  const level = await window.yandexMusicMod.getStorageValue("animations/level");
-
-  console.log("[app-animations]", { enabled, level });
-
-  if (!enabled || level === "off") return null;
-  return level === "soft" ? "soft" : "full";
-}
-
-function stopAll() {
-  for (const stop of stopCallbacks) {
-    try {
-      stop();
-    } catch (error) {
-      console.error("[app-animations] stop failed", error);
-    }
-  }
-  stopCallbacks = [];
-}
-
-function startAll() {
-  if (stopCallbacks.length > 0) return;
-
-  // Один сбойный модуль не должен ломать остальные
-  for (const start of [startPageTransitions, startTrackChange, startPressFeedback, startImageFade]) {
-    try {
-      stopCallbacks.push(start());
-    } catch (error) {
-      console.error("[app-animations] start failed", error);
-    }
+export function setMotionOptions(change: Partial<MotionPreferences>) {
+  const values = parseMotionPreferences({ ...getMotionPreferences(), ...change });
+  configureMotion(values);
+  for (const option of options) {
+    if (option in change) window.yandexMusicMod.setStorageValue(MOTION_KEYS[option], values[option]);
   }
 }
 
-async function updateAnimations() {
-  const level = await readLevel();
-
-  setLevel(level);
-
-  if (level) {
-    document.documentElement.setAttribute("data-ymm-anim", level);
-    startAll();
+function syncBindings() {
+  if (getLevel()) {
+    if (stops.length) return;
+    for (const start of [startPageTransitions, startTrackChange, startPressFeedback, startImageFade]) {
+      try {
+        stops.push(start());
+      } catch (error) {
+        console.error("[motion] could not bind", error);
+      }
+    }
   } else {
-    document.documentElement.removeAttribute("data-ymm-anim");
-    stopAll();
+    for (const stop of stops) stop();
+    stops = [];
   }
 }
 
-// Стили всегда в документе, но каждое правило работает только при атрибуте data-ymm-anim на корне
-function injectStyles() {
-  document.getElementById(stylesheetName)?.remove();
-
-  const styleSheet = document.createElement("style");
-  styleSheet.id = stylesheetName;
-  styleSheet.innerHTML = animationStyles;
-  document.head.appendChild(styleSheet);
+function initialize() {
+  const storage = window.yandexMusicMod;
+  const changed = new Set<keyof MotionPreferences>();
+  storage.onStorageChanged((key: string, value: unknown) => {
+    const option = options.find((item) => MOTION_KEYS[item] === key);
+    if (!option) return;
+    changed.add(option);
+    configureMotion(parseMotionPreferences({ ...getMotionPreferences(), [option]: value }));
+  });
+  const initial = getMotionPreferences();
+  void Promise.all(options.map(async (option) => [option, await storage.getStorageValue(MOTION_KEYS[option])] as const))
+    .then((values) => {
+      const current = getMotionPreferences();
+      const untouched = values.filter(([option]) => !changed.has(option) && current[option] === initial[option]);
+      configureMotion(parseMotionPreferences({ ...current, ...Object.fromEntries(untouched) }));
+    })
+    .catch((error) => {
+      console.error("[motion] could not read preferences", error);
+      configureMotion(DEFAULT_MOTION);
+    });
 }
 
-window.yandexMusicMod.onStorageChanged((key: string, value: any) => {
-  if (key.startsWith("animations/")) updateAnimations();
-});
-
-injectStyles();
-updateAnimations();
+const style = document.createElement("style");
+style.id = stylesheetName;
+style.textContent = animationStyles;
+document.getElementById(stylesheetName)?.remove();
+document.head.append(style);
+subscribeMotion(syncBindings);
+initialize();

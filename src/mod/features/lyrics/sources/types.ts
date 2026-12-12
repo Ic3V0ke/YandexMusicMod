@@ -20,11 +20,11 @@ export type SourceResult = {
   wordLevel?: boolean;
   plain?: string | undefined;
   instrumental?: boolean;
-  matched: { title: string; artist: string; duration: number };
+  matched: { title: string; artist: string; duration: number; album?: string | null | undefined };
 };
 
 /** Слово с точным временем звучания, мс */
-export type TimedWord = { start: number; end: number; word: string };
+export type TimedWord = { start: number; end?: number | undefined; word: string };
 export type TimedWordLine = { start: number; end: number; words: TimedWord[] };
 
 export function lrcTime(ms: number): string {
@@ -34,14 +34,12 @@ export function lrcTime(ms: number): string {
   return `${String(minutes).padStart(2, "0")}:${seconds.toFixed(3).padStart(6, "0")}`;
 }
 
-// Строка показывается чуть раньше первого слова, чтобы её успели прочитать
-const LINE_EARLY_MS = 300;
 // Если между строками тишина дольше, показываем проигрыш
 const GAP_MS = 4500;
 
-function wordsToLrc(words: Array<{ t: number; end?: number; text: string }>): string {
+function wordsToLrc(words: Array<{ t: number; end?: number | undefined; text: string }>): string {
   return words
-    .map((word) => `<${lrcTime(word.t)}>${word.text.trim()}<${lrcTime(Math.max(word.end ?? 0, word.t + 40))}>`)
+    .map((word) => `<${lrcTime(word.t)}>${word.text.trim()}${word.end !== undefined && word.end > word.t ? `<${lrcTime(word.end)}>` : ""}`)
     .join(" ");
 }
 
@@ -58,16 +56,17 @@ export function wordLinesToLrc(lines: TimedWordLine[], preserveSpacing = false):
 
     if (previousStart >= 0 && first - previousEnd > GAP_MS) out.push(`[${lrcTime(previousEnd + 400)}]`);
 
-    const lineStart = Math.max(previousStart + 10, first - LINE_EARLY_MS, 0);
+    const lineStart = Math.max(0, first);
     const body = preserveSpacing
       ? words
-          .map((word) => `<${lrcTime(word.start)}>${word.word}<${lrcTime(Math.max(word.end, word.start + 40))}>`)
+          .map((word) => `<${lrcTime(word.start)}>${word.word}${word.end !== undefined && word.end > word.start ? `<${lrcTime(word.end)}>` : ""}`)
           .join("")
       : wordsToLrc(words.map((word) => ({ t: word.start, end: word.end, text: word.word })));
     out.push(`[${lrcTime(lineStart)}]${body}`);
 
     previousStart = lineStart;
-    previousEnd = Math.max(line.end, words[words.length - 1]!.end);
+    const last = words[words.length - 1]!;
+    previousEnd = Math.max(line.end, last.end ?? last.start);
   }
 
   return out.join("\n");

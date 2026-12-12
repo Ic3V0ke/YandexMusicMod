@@ -11,6 +11,7 @@ import {
 import { getPlayback, seekTo as audioSeek } from "~/mod/features/lyrics/playback";
 import {
   hasUnexpectedSeek,
+  sessionRate,
   needsSeek,
   PAUSE_TIMEOUT_MS,
   RECONNECT_TIMEOUT_MS,
@@ -31,6 +32,7 @@ import type {
 } from "./types";
 
 export type SessionBridge = {
+  getRate: () => number;
   getProfile: () => TogetherProfile;
   getSettings: () => TogetherSettings;
   getOnlineFriends: () => FriendRecord[];
@@ -45,6 +47,7 @@ type HostSession = {
   createdAt: number;
   members: Map<string, TogetherProfile>;
   invited: Set<string>;
+  legacy: Set<string>;
   revision: number;
   lastBroadcastAt: number;
   lastObservedAt: number;
@@ -61,6 +64,7 @@ type ListenerSession = {
   lastState: SessionPlaybackState | null;
   lastRevision: number;
   appliedRevision: number;
+  alignAt: number;
   receivedAt: number;
   disconnectedAt: number | null;
 };
@@ -100,12 +104,22 @@ export class TogetherPlayback {
     };
   }
 
+  private get hostRate() {
+    return this.host?.legacy.size ? 1 : sessionRate(this.bridge.getRate());
+  }
+
+  rateChanged() {
+    if (this.host && this.hostRate !== this.host.lastState?.rate) this.broadcastState();
+  }
+
   get session(): SessionView | null {
     if (this.host) {
       const now = readNowPlaying();
       const track = this.readTrack();
       return {
         role: "host",
+        rate: this.hostRate,
+        legacyRate: !!this.host.legacy.size,
         status: "active",
         sessionId: this.host.id,
         host: this.bridge.getProfile(),
@@ -122,6 +136,7 @@ export class TogetherPlayback {
     const target = state
       ? remotePosition({
           position: state.position,
+          rate: state.rate,
           sentAt: state.sentAt,
           playing: state.playing,
           remoteClockOffset: this.bridge.getClockOffset(this.listener.host.code),
@@ -131,6 +146,8 @@ export class TogetherPlayback {
       : 0;
     return {
       role: "listener",
+      rate: sessionRate(state?.rate),
+      legacyRate: !!state && state.rate === undefined,
       status: this.listener.status,
       sessionId: this.listener.id,
       host: this.listener.host,
@@ -265,6 +282,8 @@ export class TogetherPlayback {
     if (message.type === "session-join") {
       const profile = this.bridge.getOnlineFriends().find((friend) => friend.code === code);
       if (!profile) return;
+      if (message.supportsRate === true) this.host.legacy.delete(code);
+      else this.host.legacy.add(code);
       this.host.members.set(code, { code, name: profile.name });
       this.broadcastState();
       this.bridge.onChanged();
@@ -273,6 +292,7 @@ export class TogetherPlayback {
 
     if (message.type === "session-leave") {
       this.host.members.delete(code);
+      this.host.legacy.delete(code);
       this.broadcastState();
       this.bridge.onChanged();
       return;
@@ -286,12 +306,13 @@ export class TogetherPlayback {
   onFriendOnline(code: string): void {
     if (this.host) this.inviteFriend(code);
     if (this.listener?.host.code === code && this.listener.status === "reconnecting") {
-      this.bridge.send(code, { v: 1, type: "session-join", sessionId: this.listener.id });
+      this.bridge.send(code, { v: 1, type: "session-join", supportsRate: true, sessionId: this.listener.id });
     }
   }
 
   onFriendOffline(code: string): void {
     if (this.host?.members.delete(code)) {
+      this.host.legacy.delete(code);
       this.broadcastState();
       this.bridge.onChanged();
     }
@@ -307,6 +328,7 @@ export class TogetherPlayback {
     if (this.currentInvite?.host.code === code) this.currentInvite = null;
     if (this.host?.members.has(code)) {
       this.host.members.delete(code);
+      this.host.legacy.delete(code);
       this.broadcastState();
     }
     if (this.listener?.host.code === code) {
@@ -369,7 +391,8 @@ export class TogetherPlayback {
     const signatureChanged = signature !== this.host.lastSignature;
     const seeked = hasUnexpectedSeek({
       previousPosition: this.host.lastPosition,
-      currentPosition: now.position,
+      currentPosition: this.readPosition(now),
+      rate: this.hostRate,
       elapsedMs: timestamp - this.host.lastObservedAt,
       playing: now.playing,
     });
@@ -377,7 +400,7 @@ export class TogetherPlayback {
       this.broadcastState();
     } else {
       this.host.lastObservedAt = timestamp;
-      this.host.lastPosition = now.position;
+      this.host.lastPosition = this.readPosition(now);
     }
 
     for (const friend of this.bridge.getOnlineFriends()) this.inviteFriend(friend.code);
@@ -393,6 +416,7 @@ export class TogetherPlayback {
       createdAt: Date.now(),
       members: new Map(),
       invited: new Set(),
+      legacy: new Set(),
       revision: 0,
       lastBroadcastAt: 0,
       lastObservedAt: Date.now(),
@@ -424,6 +448,7 @@ export class TogetherPlayback {
     const state: SessionPlaybackState = {
       sessionId: this.host.id,
       revision: ++this.host.revision,
+      rate: this.hostRate,
       host: this.bridge.getProfile(),
       members: [this.bridge.getProfile(), ...this.host.members.values()],
       track,
@@ -469,10 +494,11 @@ export class TogetherPlayback {
       lastState: null,
       lastRevision: 0,
       appliedRevision: 0,
+      alignAt: 0,
       receivedAt: Date.now(),
       disconnectedAt: null,
     };
-    this.bridge.send(invite.host.code, { v: 1, type: "session-join", sessionId: invite.sessionId });
+    this.bridge.send(invite.host.code, { v: 1, type: "session-join", supportsRate: true, sessionId: invite.sessionId });
     this.bridge.onChanged();
   }
 
@@ -480,6 +506,10 @@ export class TogetherPlayback {
     const listener = this.listener;
     if (!listener || listener.host.code !== code || listener.id !== state.sessionId) return;
     if (state.host.code !== code || !Number.isFinite(state.revision) || state.revision <= listener.lastRevision) return;
+    if (listener.status !== "active" || listener.lastState?.track?.id !== state.track?.id ||
+        listener.lastState?.playing !== state.playing) {
+      listener.alignAt = Date.now() + SESSION_HEARTBEAT_MS / 2;
+    }
     listener.lastRevision = state.revision;
     listener.lastState = state;
     listener.receivedAt = Date.now();
@@ -525,7 +555,7 @@ export class TogetherPlayback {
     this.applyChain = this.applyChain
       .then(async () => {
         const listener = this.listener;
-        if (!listener || listener.id !== state.sessionId || state.revision <= listener.appliedRevision) return;
+        if (!listener || listener.lastState !== state || state.revision <= listener.appliedRevision) return;
         listener.appliedRevision = state.revision;
         await this.applyRemoteState(state);
       })
@@ -544,14 +574,15 @@ export class TogetherPlayback {
     if (currentId !== state.track.id) {
       const started = this.callRemote(() => playTrackById(state.track!.id, state.track!.albumId ?? undefined));
       if (!started) throw new Error("Плеер ещё не готов");
-      const ready = await this.waitForTrack(state.track.id, state.revision);
+      const ready = await this.waitForTrack(state.track.id, listener);
       if (!ready) return;
     }
 
-    if (!this.listener || this.listener.lastRevision !== state.revision) return;
+    if (this.listener !== listener || listener.lastState !== state) return;
     const now = readNowPlaying();
     const target = remotePosition({
       position: state.position,
+      rate: state.rate,
       sentAt: state.sentAt,
       playing: state.playing,
       remoteClockOffset: this.bridge.getClockOffset(codeFromState(state)),
@@ -559,14 +590,20 @@ export class TogetherPlayback {
       duration: state.track.duration,
     });
 
-    if (needsSeek(now?.position ?? 0, target)) this.seekPrecise(target);
+    // Once the decoder has started, remove start-up latency on one heartbeat.
+    // Keep the wider steady-state tolerance to avoid chasing network jitter.
+    const position = this.readPosition(now);
+    const align = listener.alignAt > 0 && Date.now() >= listener.alignAt && state.playing &&
+      now?.playing && this.bridge.getClockOffset(listener.host.code) !== null;
+    if (align) listener.alignAt = 0;
+    if (needsSeek(position, target) || (align && Math.abs(position - target) >= .15)) this.seekPrecise(target);
     const playing = !!readNowPlaying()?.playing;
     if (playing !== state.playing) this.callRemote(() => sonataToggle());
   }
 
-  private async waitForTrack(trackId: string, revision: number): Promise<boolean> {
+  private async waitForTrack(trackId: string, listener: ListenerSession): Promise<boolean> {
     for (let attempt = 0; attempt < 80; attempt++) {
-      if (!this.listener || this.listener.lastRevision !== revision) return false;
+      if (this.listener !== listener || listener.lastState?.track?.id !== trackId) return false;
       const current = readNowPlaying();
       if (current?.id && String(current.id).split(":")[0] === trackId) {
         await sleep(120);

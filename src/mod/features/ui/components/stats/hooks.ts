@@ -4,7 +4,7 @@ import { readPlaybackSnapshot, type PlaybackSnapshot } from "~/mod/features/stat
 import { getSummary, subscribe } from "~/mod/features/stats/store";
 import type { Period, Summary } from "~/mod/features/stats/types";
 
-import { prefersReducedMotion } from "./format";
+import { canAnimate, cancelMotionFrame, scheduleMotionFrame } from "../../../app-animations/motion";
 
 /** Плавный счётчик: при смене цели едет от текущего значения к новому */
 export function useCountUp(target: number, duration = 1500): number {
@@ -12,7 +12,7 @@ export function useCountUp(target: number, duration = 1500): number {
   const valueRef = useRef(0);
 
   useEffect(() => {
-    if (prefersReducedMotion()) {
+    if (!canAnimate()) {
       valueRef.current = target;
       setValue(target);
       return;
@@ -21,20 +21,20 @@ export function useCountUp(target: number, duration = 1500): number {
     const from = valueRef.current;
     // Небольшие приращения (идёт прослушивание) не должны растягиваться на полторы секунды
     const time = Math.abs(target - from) < 90 ? 500 : duration;
-    const start = performance.now();
-    let raf = 0;
+    let elapsed = 0;
 
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / time);
+    const step = (seconds: number, settle: boolean) => {
+      elapsed += seconds * 1000;
+      const t = settle ? 1 : Math.min(1, elapsed / time);
       const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
       const next = from + (target - from) * eased;
       valueRef.current = next;
       setValue(next);
-      if (t < 1) raf = requestAnimationFrame(step);
+      return t < 1;
     };
 
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    scheduleMotionFrame(step);
+    return () => cancelMotionFrame(step);
   }, [target, duration]);
 
   return value;

@@ -3,11 +3,16 @@
 import panelStyles from "./lyrics.css?inline";
 import wordStyles from "./words.css?inline";
 
-import { springWord, WordBall, type BallWord } from "./ball";
+import { animate, canAnimate, EASE_OUT } from "../app-animations/motion";
+import { springWord, WordBall, type BallWord, type BallSpot, type BallViewport } from "./ball";
 import { findActiveLine, type LyricLine } from "./lrc";
 import { NEUTRAL_PALETTE, type Palette } from "./palette";
-import { getPlayback, seekTo } from "./playback";
-import { timeLines, type WordTiming } from "./words";
+import { readLyricsClock, seekLyrics } from "./clock";
+import { highlightLines, isTimelineJump, prepareTimeline, type LyricsTimeline } from "./timeline";
+import { timeLine, type WordTiming } from "./words";
+import { planFollowScroll, sampleFollowScroll } from "./follow-scroll";
+import { bindDetentWheel } from "../ui/catalog/scroll";
+import { WaveLyricsLayout } from "./wave-layout";
 import { SceneStage, type SceneDef } from "./scenes/engine";
 import { ALL_SCENES } from "./scenes/library/index";
 import { matchScene, type SceneMatch } from "./scenes/match";
@@ -51,7 +56,6 @@ const NAVBAR_SELECTOR = 'aside[data-test-id="NAVBAR"]';
 const ACTIVE_LINE_POSITION = 0.38;
 // После ручной прокрутки автоследование возобновляется через это время
 const USER_SCROLL_PAUSE_MS = 3500;
-const SCROLL_TIME_CONSTANT = 0.14;
 
 export type PanelSize = "s" | "m" | "l";
 
@@ -69,6 +73,7 @@ export type PanelSettings = {
 };
 
 export type PanelHeader = {
+  id: string;
   title: string;
   artist: string;
   cover: string;
@@ -80,12 +85,13 @@ export type PanelView =
   | {
       type: "synced";
       lines: LyricLine[];
-      note?: string;
+      timeline?: LyricsTimeline;
+      durationMs?: number;
       source?: string;
       approximate?: boolean;
       translated?: boolean;
     }
-  | { type: "plain"; lines: string[]; note?: string; source?: string }
+  | { type: "plain"; lines: string[]; note?: string; source?: string; canAnchor?: boolean }
   | { type: "message"; title: string; hint?: string; retry?: boolean };
 
 export type PanelCallbacks = {
@@ -150,11 +156,11 @@ export class LyricsPanel {
   private readonly state = createElement("div", "ymml-state");
   private readonly stateTitle = createElement("div", "ymml-state-title");
   private readonly stateHint = createElement("div", "ymml-state-hint");
-  private readonly skeleton = createElement("div", "ymml-skeleton");
   private readonly retryButton = createElement("button", "ymml-pill", "Искать снова");
   private readonly followButton = createElement("button", "ymml-follow");
   private readonly footNote = createElement("span");
   private readonly sourceLabel = createElement("span");
+  private readonly anchorButton = createElement("button", "ymml-pill ymml-translate ymml-anchor", "Отметить строку");
   private readonly translateButton = createElement("button", "ymml-pill ymml-translate", "Перевести на русский");
   private readonly translationStatus = createElement("div", "ymml-translation-status");
   private readonly translationMessage = createElement("span");
@@ -163,10 +169,18 @@ export class LyricsPanel {
 
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly resizeObserver: ResizeObserver;
+  private readonly wave = new WaveLyricsLayout(this.root);
 
   private opened = false;
+  private unbindWheel?: () => void;
   private mode: "none" | "synced" | "plain" = "none";
   private lines: LyricLine[] = [];
+  private timeline: LyricsTimeline | null = null;
+  private durationMs = 0;
+  private trackId = "";
+  private viewAnimation: Animation | null = null;
+  private impactAnimation: Animation | null = null;
+  private anchorMode = false;
   /** Время строк рассчитано примерно (у текста нет таймкодов) */
   private approximate = false;
   private lineElements: HTMLElement[] = [];
@@ -174,9 +188,21 @@ export class LyricsPanel {
   private active = -2;
 
   private scrollCurrent = 0;
+  private scrollApplied = 0;
+  private scrollNative = 0;
+  private nativeScrollDirty = true;
+  private scrollResidual = 0;
+  private firstTextLayout = 0;
+  private nativeFollowTarget?: number;
+  private followLayer?: { animation: Animation; from: number; to: number };
+  private gapProgress = "";
   private scrollTarget = 0;
+  private scrollRun?: ReturnType<typeof planFollowScroll>;
   private userScrollUntil = 0;
   private lastFrameAt = 0;
+  private lastClockMs: number | null = null;
+  private clockMedia: HTMLMediaElement | null = null;
+  private mediaEvents = new AbortController();
   private rafId = 0;
   private timerId = 0;
 
@@ -186,17 +212,23 @@ export class LyricsPanel {
   // Подсветка по словам
   private wordLines: Array<WordState[] | null> = [];
   private currentWord: WordState | null = null;
-  private exactWords = false;
+  private wordTime = -Infinity;
+  private nextWordChange = -Infinity;
 
   // Мячик, который прыгает по словам
   private readonly ball = new WordBall((element, loud) => this.onBallLand(element, loud));
   private ballLines: Array<BallWord[] | null> = [];
+  private ballSequence: BallWord[] = [];
+  private restingBall: BallWord[] = [];
   private ballFont = 32;
+  private ballViewport: BallViewport = { left: 0, top: 0, width: 0, height: 0 };
+  private ballSpots = new Map<HTMLElement, BallSpot | null>();
+  private ballMeasured: BallWord[] | null = null;
 
   // Картинки к словам
   private readonly stage = new SceneStage(SCENES);
-  private cues: SceneCue[][] = [];
-  private lastCueTime = -1;
+  private cues: SceneCue[] = [];
+  private cueIndex = 0;
 
   constructor(
     private readonly callbacks: PanelCallbacks,
@@ -235,7 +267,7 @@ export class LyricsPanel {
     meta.append(this.title, this.artist);
 
     const tools = createElement("div", "ymml-tools");
-    const offset = createElement("div", "ymml-offset");
+    const offset = createElement("div", "ymml-offset yavibe-glass-button");
     offset.setAttribute("role", "group");
     offset.setAttribute("aria-label", "Сдвиг подсветки");
     const later = iconButton("Подсветка позже на 0,1 с", ICONS.minus);
@@ -245,6 +277,7 @@ export class LyricsPanel {
     offset.append(later, this.offsetValue, earlier);
 
     const close = iconButton("Закрыть текст", ICONS.close);
+    close.classList.add("ymml-close", "yavibe-glass-button");
     close.addEventListener("click", () => this.callbacks.onClose());
     this.translateButton.type = "button";
     this.translateButton.hidden = true;
@@ -257,16 +290,19 @@ export class LyricsPanel {
     this.scroll.tabIndex = -1;
     this.scroll.append(this.linesElement);
     this.linesElement.addEventListener("click", this.onLineClick);
+    this.scroll.addEventListener("scroll", () => {
+      this.nativeScrollDirty = true;
+      if (this.mode === "plain") this.kick();
+    }, { passive: true });
     for (const eventName of ["wheel", "touchstart", "pointerdown"]) {
       this.scroll.addEventListener(eventName, this.markUserScroll, { passive: true });
     }
 
     // Сообщения и загрузка
-    for (let i = 0; i < 5; i++) this.skeleton.append(createElement("i"));
     this.retryButton.type = "button";
     this.retryButton.addEventListener("click", () => this.callbacks.onRetry());
     this.state.setAttribute("role", "status");
-    this.state.append(this.skeleton, this.stateTitle, this.stateHint, this.retryButton);
+    this.state.append(this.stateTitle, this.stateHint, this.retryButton);
 
     this.followButton.type = "button";
     this.followButton.innerHTML = `${ICONS.down}К текущей строке`;
@@ -277,7 +313,16 @@ export class LyricsPanel {
 
     // Подвал
     const foot = createElement("div", "ymml-foot");
-    foot.append(this.sourceLabel, this.footNote);
+    this.anchorButton.type = "button";
+    this.anchorButton.hidden = true;
+    this.anchorButton.setAttribute("aria-pressed", "false");
+    this.anchorButton.addEventListener("click", () => {
+      this.anchorMode = !this.anchorMode;
+      this.anchorButton.setAttribute("aria-pressed", String(this.anchorMode));
+      this.root.toggleAttribute("data-anchor-mode", this.anchorMode);
+      this.updateNote();
+    });
+    foot.append(this.sourceLabel, this.footNote, this.anchorButton);
 
     this.translationStatus.hidden = true;
     this.translationStatus.setAttribute("role", "status");
@@ -315,10 +360,15 @@ export class LyricsPanel {
         previous.scenes !== settings.scenes ||
         previous.fxIntensity !== settings.fxIntensity)
     ) {
-      this.showSynced(this.lines, this.approximate);
+      if (this.timeline) this.showSynced(this.timeline, this.approximate);
       this.updateNote();
     }
+    if (previous.offsetMs !== settings.offsetMs) {
+      this.syncNow(true);
+      this.kick();
+    }
     if (previous.fxIntensity !== settings.fxIntensity || previous.size !== settings.size) this.layoutStage();
+    if (previous.wordMode !== settings.wordMode) this.kick();
   }
 
   private applySettings() {
@@ -350,6 +400,7 @@ export class LyricsPanel {
   }
 
   setHeader(header: PanelHeader) {
+    this.trackId = header.id;
     const key = `${header.title}|${header.artist}|${header.cover}`;
     if (key === this.headerKey) return;
     this.headerKey = key;
@@ -359,9 +410,9 @@ export class LyricsPanel {
     this.cover.style.visibility = header.cover ? "visible" : "hidden";
     if (header.cover) this.cover.src = header.cover;
 
-    if (!this.reducedMotion.matches && this.opened) {
-      const options = { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" };
-      this.cover.animate(
+    if (this.opened) {
+      const options = { duration: 260, easing: EASE_OUT };
+      animate(this.cover,
         [
           { opacity: 0, transform: "scale(.88)" },
           { opacity: 1, transform: "none" },
@@ -369,7 +420,7 @@ export class LyricsPanel {
         options,
       );
       for (const element of [this.title, this.artist]) {
-        element.animate(
+        animate(element,
           [
             { opacity: 0, transform: "translateY(8px)" },
             { opacity: 1, transform: "none" },
@@ -383,28 +434,48 @@ export class LyricsPanel {
   // Состояния
 
   setView(view: PanelView) {
+    this.viewAnimation?.cancel();
+    this.anchorMode = false;
+    this.root.removeAttribute("data-anchor-mode");
+    this.anchorButton.setAttribute("aria-pressed", "false");
+        this.anchorButton.hidden = !(view.type === "plain" && view.canAnchor || view.type === "synced" && view.approximate);
+    this.durationMs = view.type === "synced" ? view.durationMs ?? 0 : 0;
     this.translated = view.type === "synced" && !!view.translated;
     switch (view.type) {
       case "idle":
         this.showMessage("Ничего не играет", "Запустите трек, и здесь появится его текст", false, false);
         break;
       case "loading":
-        this.showMessage("", "", false, true);
+        this.showMessage("Подготавливаем текст…", "", false, true);
         break;
       case "message":
         this.showMessage(view.title, view.hint ?? "", !!view.retry, false);
         break;
       case "synced":
         this.setSource(view.source);
-        this.showSynced(view.lines, !!view.approximate);
+        this.showSynced(view.timeline ?? prepareTimeline(view.lines, this.durationMs, view.translated
+          ? { alignment: "estimated" } : { estimatedLines: !!view.approximate }), !!view.approximate);
         this.updateNote();
         break;
       case "plain":
         this.setSource(view.source);
         this.showPlain(view.lines);
-        this.footNote.textContent = view.note ?? "";
+        this.root.dataset.sync = "unsynced";
+        this.footNote.textContent = view.note ?? "Без синхронизации";
         break;
     }
+    if (this.opened && this.mode !== "none" && !this.firstTextLayout) this.fadeText();
+  }
+
+  private fadeText() {
+    this.viewAnimation = animate(this.scroll, [{ opacity: .24 }, { opacity: 1 }], { duration: 170, easing: EASE_OUT });
+  }
+
+  private cancelTextLayout() {
+    if (!this.firstTextLayout) return;
+    cancelAnimationFrame(this.firstTextLayout);
+    this.firstTextLayout = 0;
+    this.scroll.style.removeProperty("visibility");
   }
 
   setTranslationControl(state: {
@@ -443,14 +514,16 @@ export class LyricsPanel {
 
   /** Новое примерное время строк после того, как пользователь отметил строку. Разметка не перестраивается */
   retime(lines: LyricLine[]) {
-    if (this.mode !== "synced" || !this.approximate || lines.length !== this.lines.length) return;
-    this.lines = lines;
-    this.userScrollUntil = 0;
-    this.syncNow(false);
+    this.showSynced(prepareTimeline(lines, this.durationMs, { estimatedLines: true }), true);
+    this.updateNote();
   }
 
   private showMessage(title: string, hint: string, retry: boolean, loading: boolean) {
+    this.resetLines();
+    this.stopLoop();
     this.mode = "none";
+    this.timeline = null;
+    this.root.dataset.sync = loading ? "loading" : "none";
     this.setSource(undefined);
     this.lines = [];
     this.ball.clear();
@@ -462,44 +535,51 @@ export class LyricsPanel {
     this.stateTitle.hidden = !title;
     this.stateHint.textContent = hint;
     this.stateHint.hidden = !hint;
-    this.skeleton.hidden = !loading;
     this.retryButton.hidden = !retry;
     this.state.setAttribute("aria-busy", String(loading));
     this.state.classList.add("is-shown");
   }
 
   private resetLines() {
+    this.cancelTextLayout();
+    this.stopNativeFollow();
     this.approximate = false;
     this.root.dataset.approx = "false";
     this.linesElement.replaceChildren();
     this.lineElements = [];
     this.wordLines = [];
     this.ballLines = [];
+    this.ballSequence = [];
+    this.restingBall = [];
+    this.ballSpots = new Map();
+    this.wordTime = this.nextWordChange = -Infinity;
+    this.gapProgress = "";
     this.ball.clear();
     this.cues = [];
-    this.lastCueTime = -1;
+    this.cueIndex = 0;
+    this.lastClockMs = null;
     this.stage.clear();
+    this.impactAnimation?.cancel();
     this.currentWord = null;
     this.distances = [];
     this.active = -2;
     this.scrollCurrent = 0;
     this.scrollTarget = 0;
+    this.scrollRun = undefined;
     this.userScrollUntil = 0;
-    this.scroll.scrollTop = 0;
+    this.applyScroll(0);
     this.state.classList.remove("is-shown");
     this.scroll.classList.remove("is-hidden");
   }
 
-  private showSynced(lines: LyricLine[], approximate = false) {
+  private showSynced(timeline: LyricsTimeline, approximate = false) {
     this.resetLines();
     this.mode = "synced";
-    this.lines = lines;
+    this.timeline = timeline;
+    const lines = this.lines = highlightLines(timeline);
     this.approximate = approximate;
     this.root.dataset.approx = String(approximate);
-
-    const durationMs = (getPlayback()?.duration ?? 0) * 1000;
-    const timedLines = timeLines(lines, durationMs);
-    this.exactWords = lines.every((line, index) => !line.text || timedLines[index]?.exact);
+    this.root.dataset.sync = timeline.quality;
     const wordMode = this.settings.wordMode;
     const scenes = this.settings.scenes;
 
@@ -519,12 +599,16 @@ export class LyricsPanel {
         dots.append(createElement("i"), createElement("i"), createElement("i"));
         element.append(dots);
       } else if (wordMode || scenes) {
-        const timed = timedLines[index]!;
+        const timed = timeline.timing[index]!;
+        const displayWordTiming = wordMode && timed.words.length > 0;
+        const sceneTiming = timed.words.length ? timed.words
+          : scenes ? timeLine(line, lines[index + 1]?.t ?? null).words : [];
 
-        words = timed.words.map((timing) => ({ el: null, timing, state: 0 as const }));
+        words = sceneTiming.map((timing) => ({ el: null, timing, state: 0 as const }));
         if (scenes) cues = this.pickCues(words);
 
-        if (wordMode) {
+        if (displayWordTiming) {
+          element.dataset.wordTiming = timed.quality;
           element.setAttribute("aria-label", line.text);
           words.forEach((word, wordIndex) => {
             const { timing } = word;
@@ -546,15 +630,13 @@ export class LyricsPanel {
               span.classList.add("is-scene");
               span.style.setProperty("--glow", SCENES.get(cue.scene)?.glow ?? "#fff");
             }
-            if (wordIndex > 0) element.append(" ");
+            if (wordIndex > 0 && timing.spaceBefore !== false) element.append(" ");
             element.append(span);
             word.el = span;
             ballLine.push({
               el: span,
               start: timing.start,
-              end: timing.end,
               loud: span.classList.contains("is-loud"),
-              long: span.classList.contains("is-long"),
               glow: cue ? (SCENES.get(cue.scene)?.glow ?? null) : null,
             });
           });
@@ -565,27 +647,44 @@ export class LyricsPanel {
         element.textContent = line.text;
       }
 
+      if (wordMode && line.text && !ballLine.length) {
+        // A line onset is a contact in its own right; no invented syllable timestamps.
+        ballLine.push({ el: element, start: line.t, loud: false, glow: null });
+      }
       fragment.append(element);
       this.lineElements.push(element);
       this.wordLines.push(words);
       this.ballLines.push(ballLine.length ? ballLine : null);
-      this.cues.push(cues);
+      this.cues.push(...cues);
       this.distances.push(6);
     });
     this.linesElement.append(fragment);
     this.assignCueSlots();
 
-    this.updatePadding();
-    this.layoutStage();
-    this.syncNow(true);
-    this.kick();
+    if (this.opened) {
+      // Let the browser compute the new subtree once before reading word and
+      // scroll geometry, instead of forcing style/layout in the insertion task.
+      this.scroll.style.visibility = "hidden";
+      this.firstTextLayout = requestAnimationFrame(() => {
+        this.firstTextLayout = requestAnimationFrame(() => {
+          this.firstTextLayout = 0;
+          if (!this.opened) { this.scroll.style.removeProperty("visibility"); return; }
+          this.updatePadding();
+          this.layoutStage();
+          this.syncNow(true);
+          this.scroll.style.removeProperty("visibility");
+          this.fadeText();
+          this.kick();
+        });
+      });
+    }
   }
 
   /** Каждой картинке - время до следующей, чтобы в быстром рэпе сцены успевали сыграть и не наслаивались */
   private assignCueSlots() {
-    const all = this.cues.flat().sort((a, b) => a.time - b.time);
-    all.forEach((cue, index) => {
-      const next = all[index + 1];
+    this.cues.sort((a, b) => a.time - b.time);
+    this.cues.forEach((cue, index) => {
+      const next = this.cues[index + 1];
       cue.slot = next ? Math.max(250, next.time - cue.time) : 4000;
     });
   }
@@ -623,20 +722,30 @@ export class LyricsPanel {
   private showPlain(lines: string[]) {
     this.resetLines();
     this.mode = "plain";
+    this.timeline = null;
 
     const fragment = document.createDocumentFragment();
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
       const element = createElement("p", "ymml-line is-plain", line);
+      element.dataset.index = String(index);
       if (line === "") element.classList.add("is-blank");
       fragment.append(element);
+      this.lineElements.push(element);
     }
     this.linesElement.append(fragment);
 
-    this.updatePadding();
-    this.kick();
+    if (this.opened) {
+      this.updatePadding();
+      this.layoutStage();
+      this.kick();
+    }
   }
 
   // Открытие и закрытие
+
+  prepareClosedWave() { if (!this.opened) this.wave.prepareClosedWave(); }
+
+  afterOpening(callback: () => void) { this.wave.afterOpening(callback); }
 
   isOpen() {
     return this.opened;
@@ -649,28 +758,41 @@ export class LyricsPanel {
     this.refreshLayout();
     this.root.dataset.open = "true";
     this.root.inert = false;
+    this.unbindWheel = bindDetentWheel(this.scroll);
     this.resizeObserver.observe(this.scroll);
+    this.resizeObserver.observe(this.linesElement);
 
-    this.updatePadding();
-    this.layoutStage();
-    this.syncNow(true);
-    this.kick();
+    if (this.mode !== "none") {
+      this.updatePadding();
+      this.layoutStage();
+      this.syncNow(true);
+      this.kick();
+    }
   }
 
   close() {
     if (!this.opened) return;
     this.opened = false;
+    this.cancelTextLayout();
+    this.stopNativeFollow();
 
     this.root.dataset.open = "false";
     this.root.inert = true;
+    this.unbindWheel?.();
+    this.unbindWheel = undefined;
     this.resizeObserver.disconnect();
     this.stopLoop();
+    this.bindMedia(null);
+    this.wave.refresh(false);
+    this.viewAnimation?.cancel();
+    this.impactAnimation?.cancel();
     this.stage.clear();
     this.ball.clear();
   }
 
   destroy() {
     this.close();
+    this.wave.destroy();
     window.removeEventListener("resize", this.onWindowResize);
     document.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
@@ -679,6 +801,7 @@ export class LyricsPanel {
 
   /** Подгоняет панель под область контента: слева меню, снизу плеер */
   refreshLayout() {
+    if (this.wave.refresh(this.opened)) return;
     const content = document.querySelector(CONTENT_SELECTOR)?.getBoundingClientRect();
     const player = document.querySelector(PLAYER_SELECTOR)?.getBoundingClientRect();
     const navbar = document.querySelector(NAVBAR_SELECTOR)?.getBoundingClientRect();
@@ -705,19 +828,29 @@ export class LyricsPanel {
     if (this.opened) this.layoutStage();
   }
 
+  hasFocus() {
+    return this.root.contains(document.activeElement);
+  }
+
   // Прокрутка и подсветка
 
   private updatePadding() {
     const height = this.scroll.clientHeight;
     if (height === 0) return;
-    this.linesElement.style.paddingTop = `${Math.round(height * ACTIVE_LINE_POSITION)}px`;
-    this.linesElement.style.paddingBottom = `${Math.round(height * (1 - ACTIVE_LINE_POSITION))}px`;
+    const top = `${Math.round(height * ACTIVE_LINE_POSITION)}px`;
+    const bottom = `${Math.round(height * (1 - ACTIVE_LINE_POSITION))}px`;
+    if (this.linesElement.style.paddingTop !== top) this.linesElement.style.paddingTop = top;
+    if (this.linesElement.style.paddingBottom !== bottom) this.linesElement.style.paddingBottom = bottom;
   }
 
   private onScrollResize() {
+    if (this.firstTextLayout) return;
     this.updatePadding();
     this.layoutStage();
+    this.readScrollPosition();
+    this.scrollRun = undefined;
     if (this.mode === "synced") this.scrollTarget = this.computeTarget(this.active);
+    this.kick();
   }
 
   /** Холст картинок на всю панель, сама картинка справа на уровне текущей строки */
@@ -730,17 +863,24 @@ export class LyricsPanel {
     const scrollHeight = this.scroll.clientHeight || height * 0.7;
     const narrow = width < 720;
     const factor = this.settings.fxIntensity === "calm" ? 0.85 : this.settings.fxIntensity === "wild" ? 1.12 : 1;
-    const size = Math.max(150, Math.min(scrollHeight * 0.66, width * (narrow ? 0.42 : 0.32), 340)) * factor;
+    const side = this.root.hasAttribute("data-wave");
+    const size = Math.min(scrollHeight * .74, width * (side ? .58 : narrow ? .42 : .32), 340) * factor;
     const y = scrollTop + scrollHeight * ACTIVE_LINE_POSITION + size * 0.08;
 
-    this.root.dataset.narrow = String(narrow);
-    this.ball.setSize(width, height);
+    const viewport = { left: this.scroll.offsetLeft, top: scrollTop,
+      width: this.scroll.clientWidth, height: this.scroll.clientHeight };
     const sample = this.lineElements.find((line) => !line.classList.contains("is-gap")) ?? this.linesElement;
-    this.ballFont = parseFloat(getComputedStyle(sample).fontSize) || this.ballFont;
+    const font = parseFloat(getComputedStyle(sample).fontSize) || this.ballFont;
+    if (this.root.dataset.narrow !== String(narrow)) this.root.dataset.narrow = String(narrow);
+    this.ball.setSize(width, height);
+    this.ballSpots = new Map();
+    this.ballMeasured = null;
+    this.ballViewport = viewport;
+    this.ballFont = font;
     this.stage.setLayout({
       width,
       height,
-      x: width - size * 0.6 - 20,
+      x: width - size * 0.56 - 16,
       y: Math.max(scrollTop + size * 0.5, Math.min(height - size * 0.5 - 10, y)),
       size,
     });
@@ -750,7 +890,8 @@ export class LyricsPanel {
   private onImpact = (strength: number) => {
     if (this.settings.fxIntensity === "calm" || this.reducedMotion.matches || !this.opened) return;
     const shift = Math.min(9, 2.5 + strength * 4);
-    this.linesElement.animate(
+    this.impactAnimation?.cancel();
+    this.impactAnimation = animate(this.linesElement,
       [
         { transform: "translate3d(0, 0, 0)" },
         { transform: `translate3d(${-shift * 0.7}px, ${shift * 0.35}px, 0)` },
@@ -762,25 +903,24 @@ export class LyricsPanel {
   };
 
   /** Запуск картинок, время которых наступило с прошлого кадра */
-  private checkCues(timeMs: number, playing: boolean) {
-    const previous = this.lastCueTime;
-    this.lastCueTime = timeMs;
-    if (!this.settings.scenes || this.reducedMotion.matches || !playing) return;
-    // Перемотка: пропущенные картинки не показываем
-    if (previous < 0 || timeMs < previous || timeMs - previous > 1500) return;
-
-    for (const index of [this.active, this.active + 1]) {
-      const cues = this.cues[index];
-      if (!cues) continue;
-      for (const cue of cues) {
-        if (cue.time > previous && cue.time <= timeMs) this.playCue(cue);
-      }
+  private seekCues(timeMs: number) {
+    let low = 0, high = this.cues.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (this.cues[mid]!.time <= timeMs) low = mid + 1;
+      else high = mid;
     }
+    this.cueIndex = low;
+    this.stage.clear();
+    this.impactAnimation?.cancel();
   }
 
-  private playCue(cue: SceneCue) {
-    // Повтор той же картинки, пока она на экране, движок превращает в ещё один удар (выстрел, вспышку)
-    this.stage.play(cue.scene, cue.variant, { slot: cue.slot / 1000 });
+  private checkCues(timeMs: number, rate: number) {
+    const render = this.settings.scenes && canAnimate();
+    while (this.cueIndex < this.cues.length && this.cues[this.cueIndex]!.time <= timeMs) {
+      const cue = this.cues[this.cueIndex++]!;
+      if (render) this.stage.play(cue.scene, cue.variant, { slot: cue.slot / (1000 * rate) });
+    }
   }
 
   private computeTarget(index: number) {
@@ -814,6 +954,7 @@ export class LyricsPanel {
   }
 
   private enterWordLine(index: number, previous: number, timeMs: number) {
+    this.wordTime = this.nextWordChange = -Infinity;
     if (previous >= 0 && previous !== index) {
       const old = this.wordLines[previous];
       // Уходя вперёд, строка остаётся спетой; при перемотке назад - сбрасывается
@@ -832,11 +973,15 @@ export class LyricsPanel {
 
   private updateWords(timeMs: number) {
     const words = this.active >= 0 ? this.wordLines[this.active] : null;
-    if (!words) return;
+    if (!words || (timeMs >= this.wordTime && timeMs < this.nextWordChange)) return;
+    this.wordTime = timeMs;
+    this.nextWordChange = Infinity;
 
     let current: WordState | null = null;
     for (const word of words) {
       const { start, end } = word.timing;
+      if (start > timeMs) this.nextWordChange = Math.min(this.nextWordChange, start);
+      if (end > timeMs) this.nextWordChange = Math.min(this.nextWordChange, end);
       if (timeMs < start) {
         if (word.state !== 0) this.setWordState(word, 0);
         continue;
@@ -859,34 +1004,99 @@ export class LyricsPanel {
   }
 
   /** Мячик скачет по текущей строке; с прошлой строки и на следующую он перепрыгивает */
-  private updateBall(timeMs: number, playing: boolean, now: number) {
-    if (!this.settings.wordMode || this.reducedMotion.matches || this.mode !== "synced") return false;
+  private prepareBall() {
     const active = this.active;
     const sequence: BallWord[] = [];
-    for (let i = active - 1; i >= Math.max(0, active - 3); i--) {
-      const line = this.ballLines[i];
-      if (line) {
-        sequence.push(line[line.length - 1]!);
-        break;
-      }
-    }
+    const gap = active < 0 || this.lines[active]?.text === "";
     const current = active >= 0 ? this.ballLines[active] : null;
-    if (current) sequence.push(...current);
-    for (let i = Math.max(0, active + 1); i < Math.min(this.ballLines.length, active + 6); i++) {
-      const line = this.ballLines[i];
-      if (line) {
-        sequence.push(line[0]!);
-        break;
-      }
+    // Carry the same visual anchors through explicit instrumental rows. Do not jump
+    // over a non-empty line whose timings are not sufficient for word animation.
+    const neighbour = (step: -1 | 1) => {
+      let index = active + step;
+      while (this.lines[index]?.text === "") index += step;
+      return this.ballLines[index]?.at(step < 0 ? -1 : 0);
+    };
+    const previous = neighbour(-1);
+    const next = neighbour(1);
+    if (current || gap) {
+      if (previous && previous.start < (current?.[0]?.start ?? next?.start ?? Infinity)) sequence.push(previous);
+      if (current) sequence.push(...current);
+      if (next && (sequence.at(-1)?.start ?? -1) < next.start) sequence.push(next);
     }
-    const origin = this.root.getBoundingClientRect();
-    const clip = this.scroll.getBoundingClientRect();
-    return this.ball.update(timeMs, sequence, this.ballFont, clip, origin, playing, now);
+    this.ballSequence = sequence;
+  }
+
+  /** Layout coordinates are unaffected by the word spring and by scrollTop. Read them
+   * once per word, only after text, font, or viewport layout has changed. */
+  private measureBall(sequence: BallWord[]) {
+    if (this.ballMeasured === sequence) return;
+    this.ballMeasured = sequence;
+    for (const { el } of sequence) {
+      if (this.ballSpots.has(el)) continue;
+      let x = 0, y = 0;
+      let node: HTMLElement | null = el;
+      while (node && node !== this.scroll) {
+        x += node.offsetLeft;
+        y += node.offsetTop;
+        node = node.offsetParent as HTMLElement | null;
+      }
+      let width = el.offsetWidth, height = el.offsetHeight;
+      if (node && width && (height > this.ballFont * 1.8 || el.classList.contains("ymml-line"))) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const fragment = range.getClientRects()[0];
+        const box = el.getBoundingClientRect();
+        if (fragment && box.width && box.height) {
+          x += (fragment.left - box.left) * width / box.width;
+          y += (fragment.top - box.top) * height / box.height;
+          width *= fragment.width / box.width;
+          height *= fragment.height / box.height;
+        }
+      }
+      if (node && width && height) {
+        this.ballSpots.set(el, { left: x + this.ballViewport.left, contact: y + height * .24, width });
+      } else this.ballSpots.set(el, null);
+    }
+  }
+
+  private canDrawBall() {
+    return this.settings.wordMode && canAnimate() && !this.reducedMotion.matches && this.ballSequence.length > 0;
+  }
+
+  private restingSequence() {
+    const active = this.lineElements[this.active];
+    let element = active && !active.matches(".is-gap,.is-blank") ? active : undefined;
+    if (!element && this.mode === "plain") {
+      const top = this.scrollApplied + this.scroll.clientHeight * .11;
+      element = this.lineElements.find(line => !line.classList.contains("is-blank") &&
+        line.offsetTop + line.offsetHeight > top);
+    }
+    element ??= this.lineElements.find(line => !line.matches(".is-gap,.is-blank"));
+    if (this.restingBall[0]?.el !== element) {
+      this.restingBall = element ? [{ el: element, start: 0, loud: false, glow: null }] : [];
+    }
+    return this.restingBall;
+  }
+
+  private updateBall(timeMs: number | null, sequence: BallWord[], playing: boolean, now: number) {
+    if (!this.settings.wordMode) {
+      if (!this.ball.canvas.hidden) {
+        this.ball.canvas.hidden = true;
+        this.ball.clear();
+      }
+      return false;
+    }
+    const timed = timeMs !== null;
+    if (!sequence.length) return false;
+    if (this.ball.canvas.hidden) this.ball.canvas.hidden = false;
+    this.ball.canvas.dataset.timing = timed ? "timed" : "resting";
+    return this.ball.update(timed ? timeMs : 0, sequence, this.ballFont, this.ballViewport, this.ballSpots,
+      this.scrollApplied, timed && playing, now);
   }
 
   /** Слово пружинит под мячиком, соседние слегка покачиваются вслед */
   private onBallLand(element: HTMLElement, loud: boolean) {
-    if (this.reducedMotion.matches) return;
+    if (!canAnimate()) return;
     const fx = this.settings.fxIntensity;
     const amount = (loud ? 1.2 : 1) * (fx === "calm" ? 0.6 : fx === "wild" ? 1.3 : 1);
     springWord(element, amount);
@@ -897,26 +1107,42 @@ export class LyricsPanel {
   }
 
   private updateNote() {
-    if (this.translated) {
-      this.footNote.textContent = "Строки — по времени оригинала; движение по русским словам приблизительное";
-    } else if (this.mode === "synced" && this.approximate) {
-      this.footNote.textContent =
-        "не идеальная разметка · время строк примерное. Нажмите на строку, которую сейчас поют, чтобы подстроить";
-    } else if (this.mode === "synced") {
-      this.footNote.textContent = this.exactWords ? "точная разметка" : "не идеальная разметка";
+    if (this.mode === "plain") {
+      this.footNote.textContent = this.anchorMode ? "Нажмите на строку в момент её начала" : "Без синхронизации";
+      return;
     }
+    if (this.mode !== "synced" || !this.timeline) return;
+    const timing = this.lines[this.active]?.text ? this.timeline.timing[this.active] : undefined;
+    const quality = timing?.quality ?? this.timeline.quality;
+    this.footNote.textContent = this.translated ? "Приблизительно по ритму оригинала"
+      : this.approximate ? (timing?.words.length ? "Пословно · оценка по длительности · отметьте строку" : "Примерно по длительности · отметьте строку")
+      : this.root.hasAttribute("data-clock-coarse") || quality === "line" ? "Построчно"
+      : quality === "word" ? "Пословно · метки источника"
+      : quality === "audio" ? "Пословно · по вокалу" : "Пословно · приблизительно";
   }
 
   private setActive(index: number, instant: boolean, timeMs = index >= 0 ? (this.lines[index]?.t ?? 0) : 0) {
     const previous = this.active;
     this.active = index;
-    if (previous !== index) this.enterWordLine(index, previous, timeMs);
+    if (previous !== index) {
+      this.gapProgress = "";
+      this.enterWordLine(index, previous, timeMs);
+      this.prepareBall();
+      this.updateNote();
+    }
 
-    for (let i = 0; i < this.lineElements.length; i++) {
+    const updateDistance = (i: number) => {
       const distance = Math.min(6, index < 0 ? i + 1 : Math.abs(i - index));
       if (this.distances[i] !== distance) {
         this.distances[i] = distance;
         this.lineElements[i]!.style.setProperty("--ymml-d", String(distance));
+      }
+    };
+    if (previous !== index) {
+      for (const center of [previous, index]) {
+        const from = Math.max(0, center - 5);
+        const to = Math.min(this.lineElements.length - 1, Math.max(-1, center) + 5);
+        for (let i = from; i <= to; i++) updateDistance(i);
       }
     }
     if (previous >= 0) this.lineElements[previous]?.classList.remove("is-active");
@@ -925,40 +1151,51 @@ export class LyricsPanel {
     this.scrollTarget = this.computeTarget(index);
     if (instant || this.reducedMotion.matches) {
       this.scrollCurrent = this.scrollTarget;
-      this.scroll.scrollTop = this.scrollTarget;
+      this.scrollRun = undefined;
+      this.applyScroll(this.scrollTarget);
     }
   }
 
   /** Сразу ставит подсветку по текущему времени, без плавной прокрутки */
   private syncNow(instant: boolean) {
     if (this.mode !== "synced") return;
-    const playback = getPlayback();
+    const playback = readLyricsClock(this.trackId);
     const timeMs = playback ? playback.position * 1000 + this.settings.offsetMs : 0;
     const index = playback ? findActiveLine(this.lines, timeMs) : -1;
     this.setActive(index, instant, timeMs);
-    if (playback) this.updateWords(timeMs);
+    if (playback?.media) {
+      this.wordTime = this.nextWordChange = -Infinity;
+      this.updateWords(timeMs);
+    }
     // Скачок времени: след мячика не тянется через весь текст, пропущенные слова не пружинят
     this.ball.reset();
     // Картинки запускаются только при обычном проигрывании, не при скачке времени
-    this.lastCueTime = -1;
+    this.lastClockMs = null;
+    this.seekCues(timeMs);
   }
 
   private markUserScroll = () => {
     if (this.mode !== "synced") return;
+    this.stopNativeFollow();
     this.userScrollUntil = performance.now() + USER_SCROLL_PAUSE_MS;
   };
 
   private onLineClick = (event: MouseEvent) => {
-    if (this.mode !== "synced") return;
     const element = (event.target as HTMLElement).closest<HTMLElement>(".ymml-line");
     const index = Number(element?.dataset.index);
+    if (this.mode === "plain" && this.anchorMode && element?.textContent?.trim()) {
+      const clock = readLyricsClock(this.trackId);
+      if (clock) this.callbacks.onAnchor?.(index, clock.position * 1000 + this.settings.offsetMs);
+      return;
+    }
+    if (this.mode !== "synced") return;
     const line = this.lines[index];
     if (!line) return;
 
     // Текст без таймкодов: нажатая строка звучит сейчас, по ней пересчитывается время остальных
     if (this.approximate) {
-      const playback = getPlayback();
-      if (playback && line.text) this.callbacks.onAnchor?.(index, playback.position * 1000 + this.settings.offsetMs);
+      const playback = readLyricsClock(this.trackId);
+      if (playback && line.text) this.callbacks.onAnchor?.(index - 1, playback.position * 1000 + this.settings.offsetMs);
       return;
     }
 
@@ -968,19 +1205,34 @@ export class LyricsPanel {
     const targetMs = word ? word.timing.start : line.t;
 
     // Время плеера = время строки минус сдвиг подсветки
-    const seconds = Math.max(0, (targetMs - this.settings.offsetMs) / 1000) + 0.02;
-    if (seekTo(seconds)) {
+    const seconds = Math.max(0, (targetMs - this.settings.offsetMs) / 1000);
+    if (seekLyrics(this.trackId, seconds)) {
       this.userScrollUntil = 0;
-      this.setActive(index, false, targetMs + 20);
-      this.updateWords(targetMs + 20);
-      this.lastCueTime = -1;
+      this.lastClockMs = null;
+      this.kick();
     }
   };
+
+  /** Wake a paused panel for a real seek or resume, without waiting for the poll. */
+  private bindMedia(media: HTMLMediaElement | null) {
+    if (media === this.clockMedia) return;
+    this.mediaEvents.abort();
+    this.clockMedia = media;
+    this.mediaEvents = new AbortController();
+    if (!media) return;
+    const signal = this.mediaEvents.signal;
+    for (const event of ["seeking", "emptied", "loadedmetadata"]) {
+      media.addEventListener(event, () => { this.lastClockMs = null; this.kick(); }, { signal });
+    }
+    for (const event of ["seeked", "playing", "pause", "ratechange"]) {
+      media.addEventListener(event, () => this.kick(), { signal });
+    }
+  }
 
   // Главный цикл: пока панель открыта, следим за временем плеера
 
   private kick() {
-    if (!this.opened || document.hidden || this.mode !== "synced") return;
+    if (!this.opened || document.hidden || this.mode === "none") return;
     this.stopLoop();
     this.lastFrameAt = performance.now();
     this.rafId = requestAnimationFrame(this.frame);
@@ -996,63 +1248,202 @@ export class LyricsPanel {
   private frame = () => {
     this.rafId = 0;
     this.timerId = 0;
-    if (!this.opened || document.hidden || this.mode !== "synced") return;
+    if (!this.opened || document.hidden || this.mode === "none" || this.firstTextLayout) return;
 
     const now = performance.now();
-    const playback = getPlayback();
-    let ballTime = -1;
+    if (this.mode === "plain") {
+      this.bindMedia(null);
+      this.scrollApplied = this.scroll.scrollTop;
+      const resting = this.settings.wordMode ? this.restingSequence() : [];
+      this.measureBall(resting);
+      this.updateBall(null, resting, false, now);
+      return;
+    }
+    const playback = readLyricsClock(this.trackId);
+    this.bindMedia(playback?.media ?? null);
+    const coarse = !!playback && !playback.media;
+    if (coarse !== this.root.hasAttribute("data-clock-coarse")) {
+      this.root.toggleAttribute("data-clock-coarse", coarse);
+      this.updateNote();
+    }
+    let jump = false;
+    let ballTime: number | null = null;
 
     if (playback) {
       const timeMs = playback.position * 1000 + this.settings.offsetMs;
-      ballTime = timeMs;
+      if (playback.media) ballTime = timeMs;
+      jump = playback.seeking || isTimelineJump(this.lastClockMs, timeMs, now - this.lastFrameAt, playback.rate);
+      this.lastClockMs = timeMs;
       const index = findActiveLine(this.lines, timeMs, this.active);
-      if (index !== this.active) this.setActive(index, false, timeMs);
-      this.updateWords(timeMs);
-      this.checkCues(timeMs, playback.playing);
+      if (index !== this.active || jump) this.setActive(index, jump, timeMs);
+      if (jump) this.wordTime = this.nextWordChange = -Infinity;
+      if (playback.media) this.updateWords(timeMs);
+      if (jump) {
+        this.ball.reset();
+        this.seekCues(timeMs);
+      } else if (playback.playing) {
+        this.checkCues(timeMs, playback.rate);
+      }
 
       // Прогресс проигрыша: точки загораются по мере приближения следующей строки
       const current = this.lines[index];
       if (current && current.text === "") {
         const nextStart = this.lines[index + 1]?.t ?? current.t + 5000;
         const progress = Math.min(1, Math.max(0, (timeMs - current.t) / Math.max(1, nextStart - current.t)));
-        this.lineElements[index]?.style.setProperty("--ymml-gp", progress.toFixed(3));
+        const value = progress.toFixed(3);
+        if (value !== this.gapProgress) {
+          this.gapProgress = value;
+          this.lineElements[index]?.style.setProperty("--ymml-gp", value);
+        }
       }
-    }
+    } else this.lastClockMs = null;
 
-    let animating = this.stepScroll(now);
-    // Мячик меряет слова после прокрутки, чтобы не отставать от текста на кадр
-    if (ballTime >= 0 && this.updateBall(ballTime, !!playback?.playing, now)) animating = true;
+    if (!canAnimate() && this.stage.isBusy()) this.stage.clear();
+    this.stage.setPaused(!playback?.playing);
+    const timed = ballTime !== null && this.canDrawBall();
+    const sequence = !this.settings.wordMode ? [] : timed ? this.ballSequence : this.restingSequence();
+    this.measureBall(sequence);
+    const scrolling = this.stepScroll(now);
+    const animating = this.updateBall(timed ? ballTime : null, sequence, !!playback?.playing && !jump, now) || scrolling;
 
     this.lastFrameAt = now;
     if ((playback && playback.playing) || animating) this.rafId = requestAnimationFrame(this.frame);
     else this.timerId = window.setTimeout(this.frame, 200);
   };
 
-  private stepScroll(now: number) {
-    const userScrolling = now < this.userScrollUntil;
-    const offTarget = Math.abs(this.scroll.scrollTop - this.scrollTarget) > 120;
-    this.followButton.classList.toggle("is-shown", userScrolling && offTarget);
+  private setScrollResidual(residual: number) {
+    if (residual === this.scrollResidual) return;
+    this.scrollResidual = residual;
+    if (!residual) this.linesElement.style.removeProperty("translate");
+    else this.linesElement.style.translate = "0 " + residual + "px";
+  }
 
-    // Пока пользователь листает сам, не мешаем
-    if (userScrolling) {
-      this.scrollCurrent = this.scroll.scrollTop;
+  private readScrollPosition() {
+    this.setScrollResidual(0);
+    this.nativeScrollDirty = false;
+    this.scrollCurrent = this.scrollApplied = this.scrollNative = this.scroll.scrollTop;
+  }
+
+  private layerPosition() {
+    const layer = this.followLayer;
+    if (!layer) return null;
+    const progress = layer.animation.effect?.getComputedTiming().progress ?? 0;
+    return layer.from + (layer.to - layer.from) * progress;
+  }
+
+  private stopNativeFollow() {
+    if (this.followLayer) {
+      const position = this.layerPosition();
+      const { animation } = this.followLayer;
+      this.followLayer = undefined;
+      animation.cancel();
+      if (position !== null) this.scroll.scrollTo({ top: position, behavior: "instant" });
+      this.readScrollPosition();
+    }
+    if (this.nativeFollowTarget === undefined) return;
+    this.nativeFollowTarget = undefined;
+    this.scroll.scrollTo({ top: this.scroll.scrollTop, behavior: "instant" });
+    this.readScrollPosition();
+  }
+
+  private applyScroll(target: number) {
+    this.stopNativeFollow();
+    const next = Math.round(target);
+    if (this.scrollNative !== next) {
+      this.scrollNative = next;
+      this.scroll.scrollTop = next;
+    }
+    // Chromium rounds native scrolling to physical pixels. Preserve fractional
+    // displacement on the visible text without changing its native scroll extent.
+    const residual = this.scrollRun ? Math.round((next - target) * 100) / 100 : 0;
+    this.setScrollResidual(residual);
+    this.scrollApplied = next - residual;
+  }
+
+  private composeFollow(from: number, target: number) {
+    if (!canAnimate() || Math.abs(target - from) < 16 || Math.abs(target - from) > 250) return false;
+    this.stopNativeFollow();
+    this.scroll.scrollTo({ top: target, behavior: "instant" });
+    const to = this.scroll.scrollTop;
+    // Move the existing text surface rather than writing scrollTop each frame.
+    // The native viewport owns the final address and manual scrolling still wins.
+    const animation = animate(this.linesElement, [
+      { translate: "0 " + (to - from) + "px" }, { translate: "0 0px" },
+    ], { duration: 255, easing: "cubic-bezier(.27,.20,.27,1)", fill: "both", id: "yavibe-lyrics-follow" });
+    if (!animation) {
+      this.scroll.scrollTo({ top: from, behavior: "instant" });
+      this.readScrollPosition();
       return false;
     }
-
-    const diff = this.scrollTarget - this.scrollCurrent;
-    if (Math.abs(diff) < 0.4) {
-      if (this.scrollCurrent !== this.scrollTarget) {
-        this.scrollCurrent = this.scrollTarget;
-        this.scroll.scrollTop = this.scrollTarget;
-      }
-      return false;
-    }
-
-    const delta = Math.min(0.05, Math.max(0.001, (now - this.lastFrameAt) / 1000));
-    const factor = this.reducedMotion.matches ? 1 : 1 - Math.exp(-delta / SCROLL_TIME_CONSTANT);
-    this.scrollCurrent += diff * factor;
-    this.scroll.scrollTop = this.scrollCurrent;
+    const layer = { animation, from, to };
+    this.followLayer = layer;
+    this.scrollNative = to;
+    this.scrollCurrent = this.scrollApplied = from;
+    const cleanup = () => {
+      if (this.followLayer !== layer) return;
+      this.followLayer = undefined;
+      this.scrollCurrent = this.scrollApplied = this.scrollNative = to;
+      animation.cancel();
+    };
+    void animation.finished.then(cleanup, cleanup);
     return true;
+  }
+
+  private stepScroll(now: number) {
+    // Only read native scroll during user interaction; auto-follow owns its applied value.
+    if (now < this.userScrollUntil) {
+      this.readScrollPosition();
+      this.scrollRun = undefined;
+      this.followButton.classList.toggle("is-shown", Math.abs(this.scrollCurrent - this.scrollTarget) > 120);
+      return false;
+    }
+    this.followButton.classList.remove("is-shown");
+
+    if (!this.reducedMotion.matches && CSS.supports("scroll-behavior", "smooth")) {
+      this.scrollRun = undefined;
+      // Preserve the actual compositor position for the overlapping scene,
+      // but never read layout on idle frames where the viewport hasn't moved.
+      const target = Math.round(this.scrollTarget);
+      if (this.followLayer) {
+        const where = this.layerPosition() ?? this.scrollCurrent;
+        if (this.followLayer.to === target) {
+          this.scrollCurrent = this.scrollApplied = where;
+          return true;
+        }
+        if (this.composeFollow(where, target)) return true;
+        this.stopNativeFollow();
+      }
+      if (this.nativeScrollDirty) this.readScrollPosition();
+      if (this.nativeFollowTarget === undefined && this.composeFollow(this.scrollCurrent, target)) return true;
+      if (Math.abs(target - this.scrollCurrent) < 1) {
+        this.nativeFollowTarget = undefined;
+        return false;
+      }
+      if (this.nativeFollowTarget !== target) {
+        this.nativeFollowTarget = target;
+        // Keep the addressable viewport and its ball coordinates native; the
+        // compositor owns intermediate scroll positions during follow motion.
+        this.scroll.scrollTo({ top: target, behavior: "smooth" });
+      }
+      return true;
+    }
+
+    if (this.reducedMotion.matches || Math.abs(this.scrollTarget - this.scrollCurrent) < .4) {
+      this.scrollRun = undefined;
+      this.scrollCurrent = this.scrollTarget;
+      this.applyScroll(this.scrollCurrent);
+      return false;
+    }
+    let run = this.scrollRun;
+    if (!run || run.to !== this.scrollTarget) {
+      const previous = run ? sampleFollowScroll(run, now) : { position: this.scrollCurrent, velocity: 0 };
+      run = this.scrollRun = planFollowScroll(previous.position, this.scrollTarget, now, previous.velocity);
+    }
+    const next = sampleFollowScroll(run, now);
+    this.scrollCurrent = next.position;
+    if (next.ended) this.scrollRun = undefined;
+    this.applyScroll(next.position);
+    return !next.ended;
   }
 
   // Глобальные обработчики
@@ -1062,7 +1453,11 @@ export class LyricsPanel {
   };
 
   private onVisibilityChange = () => {
-    if (document.hidden) this.stopLoop();
+    if (document.hidden) {
+      this.stopLoop();
+      this.stage.clear();
+      this.ball.clear();
+    }
     else if (this.opened) {
       this.syncNow(true);
       this.kick();

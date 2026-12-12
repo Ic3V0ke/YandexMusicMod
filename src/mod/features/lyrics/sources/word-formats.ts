@@ -15,7 +15,8 @@ function cleanLines(lines: TimedWordLine[], metadata: MatchMetadata): TimedWordL
       const start = Math.max(0, word.start);
       const previous = words[words.length - 1];
       if (previous && start < previous.start) continue;
-      words.push({ word: word.word, start, end: Math.max(start + 40, Number(word.end) || start + 40) });
+      const end = Number(word.end);
+      words.push({ word: word.word, start, end: Number.isFinite(end) && end > start ? end : undefined });
     }
     const text = words.map((word) => word.word).join("").trim();
     if (!words.length || CREDIT.test(text)) continue;
@@ -23,7 +24,7 @@ function cleanLines(lines: TimedWordLine[], metadata: MatchMetadata): TimedWordL
     const title = normalize(metadata.title);
     const firstArtist = normalize(metadata.artist.split(",")[0]!);
     if (
-      normalized === title ||
+      (normalized === title && words[0]!.start < 500 && result.length === 0) ||
       normalized === normalize(`${metadata.title} - ${metadata.artist}`) ||
       (firstArtist && normalized.startsWith(title) && normalized.includes(firstArtist))
     ) {
@@ -32,7 +33,7 @@ function cleanLines(lines: TimedWordLine[], metadata: MatchMetadata): TimedWordL
     if (/[:：]\s*$/.test(text) && normalized === normalize(metadata.artist)) continue;
     result.push({
       start: words[0]!.start,
-      end: Math.max(line.end, words[words.length - 1]!.end),
+      end: Math.max(line.end, words.at(-1)!.end ?? words.at(-1)!.start),
       words,
     });
   }
@@ -51,12 +52,12 @@ export function lyricsfileToLrc(raw: string, metadata: MatchMetadata): string | 
     const lines = document.lines.map((line: any) => ({
       start: Number(line.start_ms) || 0,
       end: Number(line.end_ms) || 0,
-      words: (Array.isArray(line.words) ? line.words : []).map((word: any, index: number, words: any[]) => {
+      words: (Array.isArray(line.words) ? line.words : []).map((word: any) => {
         const start = Number(word.start_ms);
         return {
           word: String(word.text ?? ""),
           start,
-          end: Number(word.end_ms) || Number(words[index + 1]?.start_ms) || Number(line.end_ms) || start + 40,
+          end: Number.isFinite(Number(word.end_ms)) ? Number(word.end_ms) : undefined,
         };
       }),
     }));

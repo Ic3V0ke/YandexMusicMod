@@ -1,6 +1,7 @@
 import { getTrackMeta, getProgress, isPlaying } from "~/mod/features/utils/player";
 import { getSonata } from "~/mod/features/stats/playback";
 import { getPlayback } from "~/mod/features/lyrics/playback";
+import { timeLab } from "../time-lab";
 
 let isRpcEnabled = true;
 let showModButton = true;
@@ -24,7 +25,10 @@ type RpcState = {
   /** Позиция и длительность в секундах */
   position: number;
   duration: number;
+  rate: number;
 };
+
+type PlayerState = Omit<RpcState, "enabled" | "showModButton" | "rate">;
 
 function toRpcTrack(meta: any): RpcTrack | null {
   if (!meta?.id || meta.title === "Промокод Upgrade") return null;
@@ -50,7 +54,7 @@ function toRpcTrack(meta: any): RpcTrack | null {
 
 // Основной источник: контроллер плеера (Sonata). Он обновляется и когда окно свёрнуто или скрыто в трей,
 // и не требует обхода всего дерева React на каждом опросе
-function readFromSonata(): Omit<RpcState, "enabled" | "showModButton"> | null {
+function readFromSonata(): PlayerState | null {
   const sonata = getSonata();
   const state = sonata?.state;
   if (!state) return null;
@@ -84,7 +88,7 @@ function readFromSonata(): Omit<RpcState, "enabled" | "showModButton"> | null {
 }
 
 // Запасной вариант: состояние из React fiber панели плеера
-function readFromFiber(): Omit<RpcState, "enabled" | "showModButton"> | null {
+function readFromFiber(): PlayerState | null {
   const trackMeta = getTrackMeta();
   if (trackMeta.isErr()) {
     return trackMeta.error === "upgrade_promocode" ? { track: null, playing: false, position: 0, duration: 0 } : null;
@@ -104,7 +108,7 @@ function readFromFiber(): Omit<RpcState, "enabled" | "showModButton"> | null {
 
 // Функция для получения состояния плеера из окна приложения. Её раз в секунду вызывает main процесс - src\mod\features\utils\discordRPC.js
 window.__getPlayerState = (): RpcState => {
-  let player: Omit<RpcState, "enabled" | "showModButton"> | null = null;
+  let player: PlayerState | null = null;
 
   try {
     player = readFromSonata();
@@ -121,6 +125,7 @@ window.__getPlayerState = (): RpcState => {
   return {
     enabled: isRpcEnabled,
     showModButton,
+    rate: timeLab.getProcessing().clock?.rate ?? 1,
     ...(player ?? { track: null, playing: false, position: 0, duration: 0 }),
   };
 };

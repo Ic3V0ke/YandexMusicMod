@@ -1,3 +1,9 @@
+import { MIN_RATE, MAX_RATE } from "../time-lab/profile";
+
+export function sessionRate(rate?: number): number {
+  return typeof rate === "number" && rate >= MIN_RATE && rate <= MAX_RATE ? rate : 1;
+}
+
 export const SEEK_THRESHOLD_SEC = 0.75;
 export const SESSION_HEARTBEAT_MS = 2000;
 export const PAUSE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -12,6 +18,7 @@ export function remotePosition(params: {
   position: number;
   sentAt: number;
   playing: boolean;
+  rate?: number;
   remoteClockOffset: number | null;
   now: number;
   duration?: number;
@@ -22,7 +29,7 @@ export function remotePosition(params: {
     return clampPosition(safePosition, params.duration);
   }
   const elapsed = Math.max(0, Math.min(10, (now - (sentAt - remoteClockOffset)) / 1000));
-  return clampPosition(safePosition + elapsed, params.duration);
+  return clampPosition(safePosition + elapsed * sessionRate(params.rate), params.duration);
 }
 
 export function needsSeek(currentPosition: number, targetPosition: number): boolean {
@@ -34,8 +41,9 @@ export function hasUnexpectedSeek(params: {
   currentPosition: number;
   elapsedMs: number;
   playing: boolean;
+  rate?: number;
 }): boolean {
-  const expected = params.previousPosition + (params.playing ? Math.max(0, params.elapsedMs) / 1000 : 0);
+  const expected = params.previousPosition + (params.playing ? Math.max(0, params.elapsedMs) / 1000 * sessionRate(params.rate) : 0);
   return Math.abs(params.currentPosition - expected) > 2.5;
 }
 

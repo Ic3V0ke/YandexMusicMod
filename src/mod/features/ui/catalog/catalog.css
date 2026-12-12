@@ -1,0 +1,505 @@
+/* The catalog keeps the service's layouts, tab order and virtual row measurements. */
+[data-yavibe-catalog] {
+  --catalog-unit: 1vw;
+  --catalog-gutter: clamp(18px, calc(3.2 * var(--catalog-unit)), 37px);
+  --catalog-art: clamp(150px, calc(23 * var(--catalog-unit)), 229px);
+  --catalog-radius: clamp(12px, calc(1.8 * var(--catalog-unit)), 19px);
+  --catalog-ink: var(--glass-ink);
+  --catalog-muted: color-mix(in srgb, var(--glass-ink) 75%, transparent);
+  --catalog-line: var(--glass-edge);
+  --catalog-hover: var(--glass-interaction-fill);
+  --catalog-control: var(--glass-fill);
+  --catalog-primary: #f9f0e9;
+  --catalog-primary-ink: #271f22;
+  --catalog-track-cover: 40px;
+  --catalog-track-action: 34px;
+  color: var(--catalog-ink);
+}
+
+.ym-light-theme [data-yavibe-catalog] {
+  --catalog-primary: #312631;
+  --catalog-primary-ink: #fff7fc;
+  --catalog-muted: color-mix(in srgb, var(--glass-ink) 82%, transparent);
+}
+
+[data-yavibe-catalog] :is(button, a, input):focus-visible {
+  outline: 2px solid var(--glass-focus);
+  outline-offset: -2px;
+}
+
+[data-yavibe-catalog="collection"] [class*="CollectionPageHeader_staticContent__"] {
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+
+[data-yavibe-catalog="collection"] [class*="CollectionPageHeader_title__"] > :first-child,
+[data-yavibe-catalog] :is([data-test-id="COLLECTION_PLAYLISTS_PAGE_STATIC_HEADER_TITLE"], [data-test-id="COLLECTION_ALBUMS_PAGE_STATIC_HEADER_TITLE"], [data-test-id="COLLECTION_ARTISTS_PAGE"] [data-test-id="TEXT_HEADER"] h2) {
+  color: var(--catalog-ink);
+  font-size: clamp(26px, calc(4.7 * var(--catalog-unit)), 54px);
+  line-height: 1.04;
+  letter-spacing: -.05em;
+  font-weight: 720;
+}
+
+[data-yavibe-catalog="collection"] [class*="CollectionPageHeader_description__"] {
+  margin-block-start: 4px;
+  color: var(--catalog-muted);
+}
+
+[data-yavibe-catalog] [data-yavibe-collection-links] {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background-color: var(--glass-panel-fill);
+  box-shadow: inset 0 0 0 1px var(--catalog-line);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+[data-yavibe-collection-links] > a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-block-size: 34px;
+  padding-inline: clamp(10px, calc(1.65 * var(--catalog-unit)), 18px);
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--catalog-muted);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+[data-yavibe-collection-links] > a:is(:hover, :focus-visible, [aria-current]) { color: var(--catalog-ink); }
+
+[data-yavibe-catalog] :is([data-test-id="BLOCK_HEADER_TITLE"], [class*="SearchMixed_blockHeader__"] h2, [class*="CollectionArtistsPage_subTitle__"]) {
+  color: var(--catalog-ink);
+  font-size: clamp(19px, calc(2.45 * var(--catalog-unit)), 29px);
+  font-weight: 670;
+  letter-spacing: -.036em;
+}
+
+[data-yavibe-catalog] [data-test-id="BLOCK_HEADER_DESCRIPTION"] {
+  color: var(--catalog-muted);
+  font-weight: 480;
+}
+
+[data-yavibe-catalog] :is([data-test-id="ALBUM_CARD"], [data-test-id="PLAYLIST_CARD"], [data-test-id="BLOCK_HEADER_COVER"], [class*="EntityCardShimmer_cover__"], [data-test-id="CREATE_PLAYLIST_CARD"]) {
+  border-radius: var(--catalog-radius);
+}
+
+[data-yavibe-catalog] [data-test-id="ARTIST_CARD"] { border-radius: 50%; }
+
+[data-yavibe-catalog] :is([data-test-id="ALBUM_CARD"], [data-test-id="PLAYLIST_CARD"], [data-test-id="ARTIST_CARD"]) {
+  aspect-ratio: 1;
+  overflow: hidden;
+  box-shadow: 0 7px 19px -12px var(--glass-depth);
+}
+
+[data-yavibe-catalog] :is([data-test-id="ALBUM_CARD"], [data-test-id="PLAYLIST_CARD"], [data-test-id="ARTIST_CARD"]) img {
+  object-fit: cover;
+}
+
+[data-yavibe-catalog] :is([data-test-id="PLAYLIST_TITLE"], [data-test-id="ALBUM_TITLE_LINK"], [data-test-id="ARTIST_TITLE"]) {
+  color: var(--catalog-ink);
+  font-size: 14px;
+  font-weight: 640;
+  letter-spacing: -.012em;
+}
+
+[data-yavibe-catalog] :is([class*="AlbumCard_artists__"], [class*="AlbumCard_description__"], [class*="PlaylistCard_description__"], [class*="ArtistCard_description__"]) {
+  color: var(--catalog-muted);
+  font-weight: 470;
+}
+
+/* Optical search field. The sticky header and suggestion layer keep their native heights. */
+[data-yavibe-catalog="search"] [data-test-id="SEARCH_PAGE_HEADER_CONTAINER"] { justify-content: flex-start; }
+[data-yavibe-catalog="search"] [class*="SearchPage_input__"] {
+  inline-size: auto;
+  min-inline-size: 0;
+  max-inline-size: 850px;
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics] {
+  position: relative;
+  isolation: isolate;
+  border-radius: 999px;
+  color: var(--catalog-ink);
+  background-color: var(--catalog-control);
+  box-shadow: inset 0 1px 1px var(--glass-glint), inset 0 0 0 1px var(--catalog-line),
+    0 6px 19px -12px var(--glass-depth);
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics]::before,
+[data-yavibe-catalog] [data-yavibe-catalog-optics]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics]::before {
+  background: linear-gradient(172deg, var(--glass-edge), transparent 49%, var(--glass-depth));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+@supports (backdrop-filter: url("#yavibe-glass-refraction")) {
+  [data-yavibe-catalog] [data-yavibe-catalog-optics]:focus-within::before {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) url("#yavibe-glass-refraction");
+  }
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics]::after {
+  background: radial-gradient(75% 175% at var(--glass-pointer-x, 26%) var(--glass-pointer-y, 0%), var(--glass-reflection), transparent 68%);
+  box-shadow: inset 0 0 0 1px var(--glass-focus);
+  opacity: 0;
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics][data-glass-hover]::after { opacity: .33; }
+[data-yavibe-catalog] [data-yavibe-catalog-optics]:focus-within::after { opacity: .72; }
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics] > .yavibe-glass-tint-layer {
+  z-index: -1;
+  opacity: calc(var(--yavibe-ambient-glass-alpha, .08) * var(--yavibe-ambient-tint-strength, 1));
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics] :is([class*="AnimatedSearchInput_searchInput__"], [class*="AnimatedSearchInputGradient_root__"]) {
+  border-radius: inherit;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics] input {
+  min-inline-size: 0;
+  color: var(--catalog-ink);
+  caret-color: var(--catalog-ink);
+  font-size: 15px;
+  font-weight: 510;
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-optics] input::placeholder { color: var(--catalog-muted); }
+[data-yavibe-catalog] [data-yavibe-catalog-optics] input:focus-visible { outline: none; }
+[data-yavibe-catalog] [data-yavibe-catalog-optics] svg { color: var(--catalog-muted); }
+
+[data-yavibe-catalog] [class*="SearchPlaylistInput_root__"] {
+  inline-size: auto;
+  max-inline-size: 460px;
+  min-block-size: 38px;
+  border-color: transparent;
+}
+
+[data-yavibe-catalog="search"] [class*="SearchBestResultsCommon_block__"] {
+  border-radius: var(--catalog-radius);
+  background-color: var(--catalog-hover);
+}
+
+[data-yavibe-catalog="search"] [class*="SearchBestResultsCommon_cover__"] { border-radius: calc(var(--catalog-radius) * .74); }
+[data-yavibe-catalog="search"] [class*="SearchBestResultsArtistBlock_root__"] [class*="SearchBestResultsCommon_cover__"] { border-radius: 50%; }
+
+[data-yavibe-catalog] [data-yavibe-catalog-lens] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-yavibe-catalog-lens-host] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  inline-size: 0;
+  block-size: 0;
+  padding: 0;
+  margin: 0;
+  pointer-events: none;
+  list-style: none;
+  z-index: -1;
+}
+
+[data-yavibe-catalog] :is([data-test-id="TAB_CAROUSEL"] [role="tab"], [class*="Sort"] > button) {
+  border-radius: 999px;
+  border-color: transparent;
+  box-shadow: none;
+  background-color: transparent;
+  color: var(--catalog-muted);
+  font-weight: 590;
+}
+
+[data-yavibe-catalog] :is([data-test-id="TAB_CAROUSEL"] [role="tab"], [class*="Sort"] > button):is(:hover, :focus-visible, [aria-selected="true"], [aria-pressed="true"]) { color: var(--catalog-ink); }
+[data-yavibe-catalog] :is([data-test-id="TAB_CAROUSEL"] [role="tab"], [class*="Sort"] > button):hover { background-color: var(--catalog-hover); }
+[data-yavibe-catalog] [data-test-id="TAB_CAROUSEL"]:not([data-yavibe-catalog-lens]) [aria-selected="true"] { background-color: var(--catalog-control); }
+[data-yavibe-catalog] [data-yavibe-catalog-lens] [aria-selected="true"] { background-color: transparent; }
+
+/* The detail pages share an artwork-led header. */
+[data-yavibe-catalog] [data-yavibe-catalog-hero] {
+  --cover-cell-width: var(--catalog-art);
+  --cover-cell-height: var(--catalog-art);
+  align-items: center;
+  justify-items: stretch;
+  padding-block-end: clamp(14px, calc(2 * var(--catalog-unit)), 22px);
+  padding-inline: var(--catalog-gutter);
+}
+
+[data-yavibe-catalog] [data-yavibe-catalog-hero]:has([class*="PageHeaderBase_coverCell__"]) {
+  grid-template: "cover content" auto / var(--catalog-art) minmax(0, 1fr);
+  column-gap: clamp(17px, calc(3.15 * var(--catalog-unit)), 38px);
+}
+
+[data-yavibe-catalog-hero] [class*="PageHeaderBase_coverCell__"] {
+  inline-size: var(--catalog-art);
+  block-size: var(--catalog-art);
+}
+
+[data-yavibe-catalog-hero] [class*="PageHeaderBase_coverCell__"] > * {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: var(--catalog-radius);
+  box-shadow: 0 18px 34px -19px rgb(3 1 7 / 78%), 0 0 0 1px var(--catalog-line);
+}
+
+[data-yavibe-catalog="artist"] [data-yavibe-catalog-hero] [class*="PageHeaderBase_coverCell__"] > * { border-radius: 50%; }
+
+[data-yavibe-catalog-hero] :is([data-test-id="ENTITY_COVER_BUTTON"], img[data-test-id="ENTITY_COVER_IMAGE"]) {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+[data-yavibe-catalog-hero] [class*="PageHeaderBase_content__"] {
+  align-items: flex-start;
+  justify-content: center;
+  min-inline-size: 0;
+  min-block-size: var(--catalog-art);
+  padding: 0;
+  block-size: auto;
+}
+
+[data-yavibe-catalog-hero] [class*="PageHeaderBase_info__"] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  padding: 0;
+  gap: 4px;
+}
+
+[data-yavibe-catalog-hero] :is([data-test-id="ENTITY_TITLE"], [class*="PageHeaderTitle_title__"]) {
+  max-inline-size: 100%;
+  color: var(--catalog-ink);
+  font-size: clamp(29px, calc(5.2 * var(--catalog-unit)), 58px);
+  font-weight: 680;
+  line-height: 1.04;
+  letter-spacing: -.037em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+[data-yavibe-catalog-hero] :is([data-test-id="ENTITY_NAME"], [class*="PageHeaderBase_meta__"]) {
+  color: var(--catalog-muted);
+  font-weight: 505;
+}
+
+[data-yavibe-catalog-hero] [class*="PageHeaderBase_meta__"] { margin-block-end: 0; }
+
+[data-yavibe-catalog-hero] [data-test-id="BASE_PAGE_HEADER_CONTROLS"] {
+  min-inline-size: 0;
+  margin-block-start: clamp(12px, calc(2 * var(--catalog-unit)), 24px);
+}
+
+[data-yavibe-catalog-hero] [data-test-id="BASE_PAGE_HEADER_CONTROLS"] > div:has(button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+[data-yavibe-catalog-hero] [data-test-id="BASE_PAGE_HEADER_CONTROLS"] button {
+  border-radius: 999px;
+  background-color: var(--catalog-control);
+  color: var(--catalog-ink);
+  box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--catalog-line);
+}
+
+[data-yavibe-catalog-hero] [data-test-id="BASE_PAGE_HEADER_CONTROLS"] button:is([data-test-id="PLAY_BUTTON"], [data-test-id="PAUSE_BUTTON"]) {
+  color: var(--catalog-primary-ink);
+  background: var(--catalog-primary);
+  font-weight: 670;
+  box-shadow: 0 8px 22px -14px var(--glass-depth), inset 0 1px 0 var(--glass-glint);
+}
+
+[data-yavibe-catalog] :is([class*="CommonAlbumPage_averageColorBackground__"], [class*="ArtistPage_averageColorBackground__"]) {
+  opacity: .45;
+  mask-image: radial-gradient(115% 115% at 2% 2%, black -12%, transparent 76%);
+}
+
+[data-yavibe-artwork-target] { opacity: 0 !important; }
+
+.yavibe-catalog-flying-artwork {
+  position: fixed;
+  z-index: 9800;
+  pointer-events: none;
+  object-fit: cover;
+  transform-origin: left top;
+}
+
+/* Keep the 56px slots expected by native track virtualization. */
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) {
+  min-inline-size: 0;
+  border-radius: 9px;
+  color: var(--catalog-ink);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--catalog-line) 55%, transparent);
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]):is(:hover, :focus-within) { background-color: var(--catalog-hover); }
+
+[data-yavibe-catalog] [class*="CommonTrack_root_current__"] {
+  background-color: var(--catalog-control);
+  box-shadow: inset 2px 0 0 var(--glass-focus);
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) [data-test-id="TRACK_TITLE"] {
+  color: var(--catalog-ink);
+  font-size: 14px;
+  font-weight: 630;
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) [class*="Meta_text__"] { min-inline-size: 0; }
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) :is([data-test-id="SEPARATED_ARTIST_TITLE"], [data-test-id="TRACK_DURATION"]) {
+  color: var(--catalog-muted);
+  font-size: 12px;
+  font-weight: 480;
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) [data-test-id="ENTITY_COVER_IMAGE"] {
+  inline-size: var(--catalog-track-cover);
+  block-size: var(--catalog-track-cover);
+  object-fit: cover;
+  border-radius: 7px;
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) [class*="CommonControlsBar_controls__"] { gap: 3px; }
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) :is([class*="CommonControlsBar_item__"], [data-test-id="TRACK_CONTEXT_MENU_BUTTON"]) {
+  inline-size: var(--catalog-track-action);
+  block-size: var(--catalog-track-action);
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) :is(button[data-test-id="LIKE_BUTTON"], button[data-test-id="DISLIKE_BUTTON"], [data-test-id="TRACK_CONTEXT_MENU_BUTTON"]) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) :is(button[data-test-id="LIKE_BUTTON"], button[data-test-id="DISLIKE_BUTTON"], [data-test-id="TRACK_CONTEXT_MENU_BUTTON"]):is(:hover, :active, :focus-visible) {
+  background-color: var(--catalog-control);
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) [class*="CommonControlsBar_contextMenuWrapper__"] {
+  display: grid;
+  grid-template-columns: 39px var(--catalog-track-action);
+  column-gap: 4px;
+  inline-size: calc(43px + var(--catalog-track-action));
+  align-items: center;
+}
+
+[data-yavibe-catalog] [class*="CommonControlsBar_contextMenuWrapper__"] > :not([data-test-id="TRACK_DURATION"]) {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+[data-yavibe-catalog] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) [data-test-id="TRACK_DURATION"] {
+  position: static;
+  grid-column: 1;
+  grid-row: 1;
+  transform: none;
+  white-space: nowrap;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  opacity: 1 !important;
+  visibility: visible;
+  pointer-events: none;
+}
+
+[data-yavibe-catalog-menu] {
+  border-radius: 15px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 13%), 0 12px 27px rgb(0 0 0 / 25%);
+  backdrop-filter: blur(13px) saturate(1.12);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ymm-anim] [data-yavibe-catalog] :is([data-test-id="ALBUM_CARD"], [data-test-id="PLAYLIST_CARD"], [data-test-id="ARTIST_CARD"]) img {
+    scale: var(--catalog-cover-scale, 1);
+  }
+
+  html[data-ymm-anim] [data-yavibe-catalog] :is([data-yavibe-collection-links] > a, [data-test-id="TAB_CAROUSEL"] [role="tab"], :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"])) {
+    transition: color 145ms var(--glass-ease-out), background-color 145ms var(--glass-ease-out);
+  }
+
+  html[data-ymm-anim] [data-yavibe-catalog] [data-yavibe-catalog-optics]::after { transition: opacity 165ms var(--glass-ease-out); }
+
+  html[data-ymm-anim] [data-yavibe-catalog] [data-yavibe-catalog-optics] :is([data-test-id*="CLEAR"], [data-test-id$="_RESET_BUTTON"]) {
+    transition: opacity 150ms var(--glass-ease-out), scale 185ms var(--glass-settle);
+  }
+
+  @starting-style {
+    html[data-ymm-anim] [data-yavibe-catalog] [data-yavibe-catalog-optics] :is([data-test-id*="CLEAR"], [data-test-id$="_RESET_BUTTON"]) {
+      opacity: 0;
+      scale: .8;
+    }
+  }
+
+  html[data-ymm-anim] [data-yavibe-catalog-menu] {
+    animation: yavibe-catalog-menu-in 145ms var(--glass-ease-out, ease-out);
+  }
+}
+
+@keyframes yavibe-catalog-menu-in {
+  from { opacity: .28; }
+  to { opacity: 1; }
+}
+
+[data-yavibe-catalog="collection"][data-yavibe-catalog-size] [class*="CollectionPageHeader_staticContent__"] { gap: 8px 12px; }
+[data-yavibe-catalog-size] [data-yavibe-collection-links] > a { padding-inline: 9px; }
+[data-yavibe-catalog-size] [data-yavibe-catalog-hero] [data-test-id="BASE_PAGE_HEADER_CONTROLS"] { margin-block-start: 12px; }
+
+[data-yavibe-catalog="collection"][data-yavibe-catalog-size="compact"] [class*="CollectionPageHeader_staticContent__"] {
+  flex-wrap: wrap;
+  align-items: start;
+}
+
+[data-yavibe-catalog="collection"][data-yavibe-catalog-size="compact"] [class*="CollectionPageHeader_staticHeader__"] {
+  padding-block: 13px;
+  min-block-size: 115px;
+}
+
+[data-yavibe-catalog="collection"][data-yavibe-catalog-size="compact"] [class*="CollectionPage_content__"] [data-test-id="COLLECTION_PAGE"] { margin-block-start: 16px; }
+
+[data-yavibe-catalog-size="compact"] [data-yavibe-catalog-hero] {
+  --catalog-art: clamp(87px, calc(27 * var(--catalog-unit)), 135px);
+  align-items: start;
+  padding-inline: 16px;
+}
+
+[data-yavibe-catalog-size="compact"] [data-yavibe-catalog-hero] :is([data-test-id="ENTITY_TITLE"], [class*="PageHeaderTitle_title__"]) {
+  font-size: clamp(24px, calc(7.5 * var(--catalog-unit)), 36px);
+}
+
+[data-yavibe-catalog-size="compact"] :is([class*="CommonTrack_root__"], [data-test-id="SEARCH_TRACK_CARD"]) { --catalog-track-action: 31px; }
+
+@media (forced-colors: active) {
+  [data-yavibe-catalog] [data-yavibe-catalog-optics] { border: 1px solid CanvasText; }
+  [data-yavibe-catalog] [data-yavibe-catalog-optics]:focus-within { outline: 2px solid Highlight; }
+}

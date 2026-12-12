@@ -54,8 +54,9 @@ async function findTrackMeta(trackId: string): Promise<any | null> {
 /** Текст без таймкодов с примерным временем строк, как в панели мода */
 function approximateLrc(trackId: string, plain: string, durationSec: number): string | null {
   const lines = parsePlain(plain);
-  if (durationSec < 30 || lines.filter((line) => line.trim()).length < 4) return null;
-  return estimateTimes(lines, durationSec * 1000, loadAnchors(trackId))
+  const anchors = loadAnchors(trackId);
+  if (!anchors.length || durationSec < 30 || lines.filter((line) => line.trim()).length < 4) return null;
+  return estimateTimes(lines, durationSec * 1000, anchors)
     .map((line) => `[${formatLrcTime(line.t / 1000)}]${line.text}`)
     .join("\n");
 }

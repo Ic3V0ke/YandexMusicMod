@@ -1,50 +1,84 @@
-// Кэш текстов: память плюс IndexedDB. Отрицательный результат тоже кэшируется, но ненадолго
-
-import type { SourceId } from "./sources/types";
-
-export type CacheEntry = {
-  /** 7 - только готовая разметка источников или мгновенный расчёт по слогам */
-  v: 1 | 2 | 3 | 4 | 5 | 6 | 7;
-  kind: "synced" | "plain" | "instrumental" | "miss";
-  /** Откуда текст. У записей v1 не указан, это LRCLIB */
-  source?: SourceId | undefined;
-  /** В lrc есть время каждого слова */
-  wordLevel?: boolean | undefined;
-  /** Сырой LRC. Сдвиг по времени применяется при показе, поэтому в кэше его нет */
-  lrc?: string | undefined;
-  plain?: string | undefined;
-  lrclibId?: number | undefined;
-  matched?: { title: string; artist: string; duration: number } | undefined;
-  fetchedAt: number;
-};
+import { SOURCE_NAMES, type SourceId, type SourceResult } from "./sources/types";
+import { TIMELINE_VERSION, type LyricsTimeline } from "./timeline";
 
 const DB_NAME = "ymmod-lyrics";
 const STORE_NAME = "tracks";
-const MAX_ENTRIES = 1000;
-const MEMORY_LIMIT = 100;
-
+export const CACHE_PREFIX = "11:";
+const MAX_ENTRIES = 400;
+const MEMORY_LIMIT = 40;
+const MAX_PAYLOAD_BYTES = 192 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
+
+type CacheData = {
+  kind: "synced" | "plain" | "instrumental" | "miss";
+  source?: SourceId | undefined;
+  wordLevel?: boolean | undefined;
+  lrc?: string | undefined;
+  plain?: string | undefined;
+  matched?: SourceResult["matched"] | undefined;
+  fetchedAt: number;
+};
+
+export type CacheEntry = CacheData & {
+  v: 8;
+  partial?: boolean;
+  timeline?: LyricsTimeline | undefined;
+};
+
+export type LegacyEntry = CacheData & { v: 1 | 2 | 3 | 4 | 5 | 6 | 7 };
+
 const TTL: Record<CacheEntry["kind"], number> = {
-  synced: 30 * DAY,
-  instrumental: 30 * DAY,
-  plain: 7 * DAY,
-  miss: DAY,
+  synced: 14 * DAY,
+  instrumental: 7 * DAY,
+  plain: 3 * DAY,
+  miss: 20 * 60 * 1000,
 };
 
 const memory = new Map<string, CacheEntry>();
 let dbPromise: Promise<IDBDatabase | null> | null = null;
-let writesSincePrune = 0;
+let generation = 0;
+const clearListeners = new Set<() => void>();
 
-function isFresh(entry: CacheEntry) {
-  return Date.now() - entry.fetchedAt < TTL[entry.kind];
+export function cacheGeneration() { return generation; }
+export function onLyricsCacheClear(listener: () => void) {
+  clearListeners.add(listener);
+  return () => { clearListeners.delete(listener); };
 }
 
-/** Старые пословные тексты оставляем, а построчные ищем заново: для них может найтись точный ритм */
-function isUsable(entry: CacheEntry | undefined): entry is CacheEntry {
-  if (!entry) return false;
-  if (entry.v === 7) return isFresh(entry);
-  if (entry.v === 4 || entry.v === 5 || entry.v === 6) return false;
-  return entry.kind === "synced" && !!entry.wordLevel && !!entry.lrc && isFresh(entry);
+export function isEntryFresh(entry: CacheEntry) {
+  const age = Date.now() - entry.fetchedAt;
+  return age >= 0 && age < (entry.partial ? 60 * 60 * 1000 : TTL[entry.kind]);
+}
+
+function validData(entry: Partial<CacheData> | undefined): entry is CacheData {
+  return !!entry && typeof entry.kind === "string" && Object.hasOwn(TTL, entry.kind) &&
+    Number.isFinite(entry.fetchedAt) && (!entry.source || Object.hasOwn(SOURCE_NAMES, entry.source)) &&
+    (entry.plain === undefined || typeof entry.plain === "string" && entry.plain.length <= MAX_PAYLOAD_BYTES) &&
+    (entry.lrc === undefined || typeof entry.lrc === "string" && entry.lrc.length <= MAX_PAYLOAD_BYTES) &&
+    (entry.kind !== "plain" || !!entry.plain) && (entry.kind !== "synced" || !!entry.lrc);
+}
+
+function validTimeline(timeline: LyricsTimeline | undefined) {
+  if (!timeline || timeline.version !== TIMELINE_VERSION || !Array.isArray(timeline.lines) ||
+      !Array.isArray(timeline.timing) || timeline.lines.length !== timeline.timing.length ||
+      timeline.lines.length > 650 || !isTimingQuality(timeline.quality)) return false;
+  return timeline.lines.every((line, index) => {
+    const timing = timeline.timing[index];
+    return !!line && Number.isFinite(line.t) && line.t >= 0 && (index === 0 || line.t >= timeline.lines[index - 1]!.t) &&
+      typeof line.text === "string" && line.text.length <= 800 && !!timing && isTimingQuality(timing.quality) &&
+      Array.isArray(timing.words) && timing.words.length <= 160 &&
+      timing.words.every((word, i) => !!word && typeof word.text === "string" &&
+        Number.isFinite(word.start) && Number.isFinite(word.end) && word.start >= 0 && word.end >= word.start &&
+        (i === 0 || word.start >= timing.words[i - 1]!.start));
+  });
+}
+
+function isTimingQuality(value: unknown) {
+  return value === "word" || value === "audio" || value === "estimated" || value === "line";
+}
+
+function isVersioned(entry: CacheEntry | undefined): entry is CacheEntry {
+  return entry?.v === 8 && validData(entry) && (entry.kind !== "synced" || validTimeline(entry.timeline));
 }
 
 function remember(key: string, entry: CacheEntry) {
@@ -58,7 +92,6 @@ function remember(key: string, entry: CacheEntry) {
 
 function openDb(): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise;
-
   dbPromise = new Promise((resolve) => {
     try {
       const request = indexedDB.open(DB_NAME, 1);
@@ -73,11 +106,10 @@ function openDb(): Promise<IDBDatabase | null> {
       resolve(null);
     }
   });
-
   return dbPromise;
 }
 
-function promisify<T>(request: IDBRequest<T>): Promise<T | undefined> {
+function read<T>(request: IDBRequest<T>): Promise<T | undefined> {
   return new Promise((resolve) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(undefined);
@@ -86,72 +118,88 @@ function promisify<T>(request: IDBRequest<T>): Promise<T | undefined> {
 
 export async function cacheGet(key: string): Promise<CacheEntry | null> {
   const cached = memory.get(key);
-  if (cached) {
-    if (isUsable(cached)) {
-      remember(key, cached);
-      return cached;
-    }
-    memory.delete(key);
+  if (cached && isEntryFresh(cached)) {
+    remember(key, cached);
+    return cached;
   }
-
+  memory.delete(key);
+  const started = generation;
   try {
     const db = await openDb();
-    if (!db) return null;
-
-    const stored = (await promisify(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key))) as
-      | CacheEntry
-      | undefined;
-    if (!isUsable(stored)) return null;
-
-    remember(key, stored);
-    return stored;
+    if (!db || started !== generation) return null;
+    const entry = await read<CacheEntry>(db.transaction(STORE_NAME).objectStore(STORE_NAME).get(key));
+    if (started !== generation || !entry) return null;
+    if (!isVersioned(entry) || !isEntryFresh(entry)) {
+      // Re-read in the write transaction in case another lookup has refreshed this key.
+      const store = db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME);
+      const current = store.get(key);
+      current.onsuccess = () => {
+        if (current.result && (!isVersioned(current.result) || !isEntryFresh(current.result))) store.delete(key);
+      };
+      return null;
+    }
+    remember(key, entry);
+    return entry;
   } catch {
     return null;
   }
 }
 
-export async function cacheSet(key: string, entry: CacheEntry): Promise<void> {
-  remember(key, entry);
-
+export async function readLegacyLyrics(id: string, key?: string): Promise<LegacyEntry | CacheEntry | null> {
   try {
     const db = await openDb();
-    if (!db) return;
-
-    await promisify(db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(entry, key));
-
-    if (++writesSincePrune >= 25) {
-      writesSincePrune = 0;
-      await prune(db);
+    if (!db) return null;
+    const store = db.transaction(STORE_NAME).objectStore(STORE_NAME);
+    if (key) {
+      const suffix = key.slice(CACHE_PREFIX.length);
+      const older = await Promise.all(["10:","9:","8:"].map(prefix => read<CacheEntry>(store.get(prefix+suffix))));
+      const versioned = older.find(entry => entry?.v === 8 && validData(entry) && entry.kind !== "miss" && isEntryFresh(entry));
+      if (versioned) return versioned;
     }
-  } catch {}
+    const entry = await read<LegacyEntry>(db.transaction(STORE_NAME).objectStore(STORE_NAME).get(id));
+    if (!entry || !validData(entry) || entry.v !== 7 || entry.kind === "miss" ||
+        Date.now() - entry.fetchedAt > 30 * DAY) return null;
+    return entry;
+  } catch {
+    return null;
+  }
 }
 
-// Оставляем не больше MAX_ENTRIES записей, лишние старые удаляем
-async function prune(db: IDBDatabase) {
-  const store = db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME);
-  const count = await promisify(store.count());
-  if (!count || count <= MAX_ENTRIES) return;
-
-  let toDelete = count - MAX_ENTRIES;
-  await new Promise<void>((resolve) => {
-    const cursorRequest = store.index("fetchedAt").openCursor();
-    cursorRequest.onsuccess = () => {
-      const cursor = cursorRequest.result;
-      if (!cursor || toDelete <= 0) return resolve();
-      cursor.delete();
-      toDelete--;
-      cursor.continue();
+export async function cacheSet(key: string, entry: CacheEntry, started = generation): Promise<void> {
+  if (started !== generation) return;
+  remember(key, entry);
+  // Keep the licensed services' lyrics in the live session. Store LRCLIB results and metadata-only misses locally.
+  if (entry.source !== "lrclib" && entry.kind !== "miss" && entry.kind !== "instrumental") return;
+  if (JSON.stringify(entry).length * 2 > MAX_PAYLOAD_BYTES) return;
+  try {
+    const db = await openDb();
+    if (!db || started !== generation) return;
+    const store = db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME);
+    store.put(entry, key);
+    const count = store.count(IDBKeyRange.bound(CACHE_PREFIX, CACHE_PREFIX + "\uffff"));
+    count.onsuccess = () => {
+      let surplus = count.result - MAX_ENTRIES;
+      if (surplus <= 0) return;
+      const cursor = store.index("fetchedAt").openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row || surplus <= 0) return;
+        if (String(row.primaryKey).startsWith(CACHE_PREFIX)) {
+          row.delete();
+          surplus--;
+        }
+        row.continue();
+      };
     };
-    cursorRequest.onerror = () => resolve();
-  });
+  } catch {}
 }
 
 export async function cacheClear(): Promise<void> {
+  generation++;
   memory.clear();
-
   try {
     const db = await openDb();
-    if (!db) return;
-    await promisify(db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).clear());
+    if (db) await read(db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).clear());
   } catch {}
+  for (const listener of clearListeners) listener();
 }

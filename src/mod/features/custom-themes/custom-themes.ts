@@ -27,6 +27,7 @@ async function updateTheme() {
 
   customThemeEnabled = enabled;
   customThemeAccent = accent;
+  document.documentElement.toggleAttribute("data-yavibe-accent-playerbar", Boolean(enabled && accent && playerColorsReplaceEnabled));
 
   document.getElementById(stylesheetName)?.remove();
 

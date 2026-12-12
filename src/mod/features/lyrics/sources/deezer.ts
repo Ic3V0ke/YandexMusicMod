@@ -2,6 +2,7 @@
 // часто есть синхронизированные строки, а у части треков - время каждого слова.
 
 import { pickBest, titleVariants, type MatchInfo } from "../match";
+import type { RequestContext } from "../requests";
 import { checkStatus, http } from "./http";
 import { linesToLrc, wordLinesToLrc, type SourceResult } from "./types";
 
@@ -30,9 +31,9 @@ function jwtExpiry(jwt: string): number {
   return Date.now() + 3 * 60 * 1000;
 }
 
-async function getJwt(): Promise<string | null> {
+async function getJwt(context?: RequestContext): Promise<string | null> {
   if (token && token.expiresAt - 30_000 > Date.now()) return token.jwt;
-  const response = await http({ url: AUTH_URL, headers: { "User-Agent": USER_AGENT }, timeoutMs: 4000 });
+  const response = await http({ url: AUTH_URL, headers: { "User-Agent": USER_AGENT }, timeoutMs: 4000 }, context);
   if (!checkStatus(response, "Deezer")) return null;
   const jwt = typeof response.data?.jwt === "string" ? response.data.jwt : null;
   if (!jwt) return null;
@@ -42,21 +43,21 @@ async function getJwt(): Promise<string | null> {
 
 type DeezerTrack = { id: number; title: string; duration: number; artist?: { name?: string }; album?: { title?: string } };
 
-async function search(query: string): Promise<DeezerTrack[]> {
+async function search(query: string, context?: RequestContext): Promise<DeezerTrack[]> {
   const response = await http({
     url: `${SEARCH_URL}?q=${encodeURIComponent(query)}&limit=10`,
     headers: { "User-Agent": USER_AGENT },
     timeoutMs: 4000,
-  });
+  }, context);
   if (!checkStatus(response, "Deezer")) return [];
   return Array.isArray(response.data?.data) ? response.data.data : [];
 }
 
-export async function lookupDeezer(info: MatchInfo): Promise<SourceResult | null> {
+export async function lookupDeezer(info: MatchInfo, context?: RequestContext): Promise<SourceResult | null> {
   const artist = info.artists[0] ?? "";
   const [title = info.title] = titleVariants(info);
 
-  let items = await search(`${artist} ${title}`.trim());
+  let items = await search(`${artist} ${title}`.trim(), context);
   const candidates = () =>
     items.map((item) => ({
       item,
@@ -68,12 +69,12 @@ export async function lookupDeezer(info: MatchInfo): Promise<SourceResult | null
 
   let best = pickBest(info, candidates());
   if (!best && title !== info.title) {
-    items = await search(`${artist} ${info.title}`.trim());
+    items = await search(`${artist} ${info.title}`.trim(), context);
     best = pickBest(info, candidates());
   }
   if (!best) return null;
 
-  const jwt = await getJwt();
+  const jwt = await getJwt(context);
   if (!jwt) return null;
 
   const response = await http({
@@ -82,13 +83,13 @@ export async function lookupDeezer(info: MatchInfo): Promise<SourceResult | null
     headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json", "User-Agent": USER_AGENT },
     data: { operationName: "SynchronizedTrackLyrics", variables: { trackId: String(best.item.id) }, query: LYRICS_QUERY },
     timeoutMs: 5000,
-  });
+  }, context);
   if (!checkStatus(response, "Deezer")) return null;
 
   const lyrics = response.data?.data?.track?.lyrics;
   if (!lyrics) return null;
 
-  const matched = { title: best.trackName, artist: best.artistName, duration: best.duration };
+  const matched = { title: best.trackName, artist: best.artistName, duration: best.duration, album: best.albumName };
   const plain = typeof lyrics.text === "string" && lyrics.text.trim() ? lyrics.text.replace(/\r\n/g, "\n").trim() : undefined;
 
   const wordLines = Array.isArray(lyrics.synchronizedWordByWordLines) ? lyrics.synchronizedWordByWordLines : [];

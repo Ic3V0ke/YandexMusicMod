@@ -1,14 +1,9 @@
 // Отрисовка на «Моей волне»: светящиеся волны частот снизу (бас в центре под кнопкой, верхи по краям)
 // и живое кольцо вокруг кнопки плея. Всё в одном canvas за текстом и плеером
 import { BANDS, type SpectrumFrame } from "./spectrum";
+import { mixRgb as mix, type Rgb } from "~/mod/features/immersive-player/color";
 
 export type Power = "soft" | "juicy" | "hard";
-
-export interface Rgb {
-  r: number;
-  g: number;
-  b: number;
-}
 
 export interface SceneLayout {
   /** Размер canvas в css пикселях */
@@ -50,14 +45,11 @@ interface Spark {
 }
 
 const TAU = Math.PI * 2;
-const RING_POINTS = 120;
+const BASS_SPREAD = Array.from({ length: BANDS }, (_, index) => Math.exp(-index / 5));
+const WAVE_FALLOFF = Array.from({ length: BANDS }, (_, index) => 1 - Math.pow(index / (BANDS - 1), 2.4) * 0.4);
 
 function rgba(c: Rgb, a: number) {
   return `rgba(${c.r | 0},${c.g | 0},${c.b | 0},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
-}
-
-function mix(a: Rgb, b: Rgb, t: number): Rgb {
-  return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t };
 }
 
 function sample(values: Float32Array, index: number) {
@@ -70,30 +62,26 @@ function sample(values: Float32Array, index: number) {
 
 export class VibeScene {
   private ctx: CanvasRenderingContext2D;
-  private colorA: Rgb = { r: 243, g: 164, b: 59 };
-  private colorB: Rgb = { r: 255, g: 112, b: 82 };
-  private targetA: Rgb = this.colorA;
-  private targetB: Rgb = this.colorB;
+  private colorA: Rgb;
+  private colorB: Rgb;
   private shocks: Shock[] = [];
   private sparks: Spark[] = [];
   private heights = new Float32Array(BANDS);
   private smoothBuffer = new Float32Array(BANDS);
   private points = new Float32Array((BANDS * 2 - 1) * 2);
+  private edgeFade: { width: number; gradient: CanvasGradient } | null = null;
   /** 0 на паузе, 1 когда играет: плавный переход между спокойным и живым видом */
   private activity = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, a: Rgb, b: Rgb) {
     this.ctx = canvas.getContext("2d", { alpha: true })!;
+    this.colorA = a;
+    this.colorB = b;
   }
 
   setColors(a: Rgb, b: Rgb) {
-    this.targetA = a;
-    this.targetB = b;
-  }
-
-  /** Есть ли что доигрывать: волны, искры, затухание после паузы */
-  get busy() {
-    return this.shocks.length > 0 || this.sparks.length > 0 || this.activity > 0.01;
+    this.colorA = a;
+    this.colorB = b;
   }
 
   /** Вспышка при нажатии на плей или паузу */
@@ -120,10 +108,6 @@ export class VibeScene {
   draw(frame: SpectrumFrame, layout: SceneLayout, options: SceneOptions, playing: boolean, t: number, dt: number, dpr: number) {
     const { ctx } = this;
     const power = POWER[options.power];
-
-    const follow = 1 - Math.exp(-dt * 2.2);
-    this.colorA = mix(this.colorA, this.targetA, follow);
-    this.colorB = mix(this.colorB, this.targetB, follow);
 
     const wantActivity = playing && frame.active ? 1 : 0;
     this.activity += (wantActivity - this.activity) * (1 - Math.exp(-dt * (wantActivity ? 4 : 1.8)));
@@ -175,7 +159,10 @@ export class VibeScene {
     glow.addColorStop(1, rgba(this.colorB, 0));
     ctx.globalCompositeOperation = "lighter";
     ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
+    const top = Math.max(0, height - radius * 0.75);
+    const left = Math.max(0, centerX - radius);
+    const right = Math.min(width, centerX + radius);
+    ctx.fillRect(left, top, right - left, height - top);
   }
 
   private drawWaves(frame: SpectrumFrame, layout: SceneLayout, power: (typeof POWER)[Power], t: number) {
@@ -198,8 +185,8 @@ export class VibeScene {
       for (let i = 0; i < BANDS; i++) {
         const value = sample(layer.values, i + layer.shift) * layer.gain;
         // Бас у центра раздувается на ударах
-        const kickSwell = 1 + frame.punch * power.punch * 0.95 * Math.exp(-i / 5);
-        const edge = 1 - Math.pow(i / (BANDS - 1), 2.4) * 0.4;
+        const kickSwell = 1 + frame.punch * power.punch * 0.95 * BASS_SPREAD[i]!;
+        const edge = WAVE_FALLOFF[i]!;
         const ripple = Math.sin(i * 0.48 - t * 2.4 + layer.phase) * (0.015 + frame.energy * 0.05);
         const calm = (0.03 + 0.018 * Math.sin(i * 0.33 + t * 0.9 + layer.phase)) * idle;
         this.heights[i] = Math.max(0, (value * kickSwell * edge + ripple) * a + calm) * amp;
@@ -279,16 +266,21 @@ export class VibeScene {
   }
 
   /** Края волн растворяются, чтобы не было резкого обрыва у колеса и меню */
-  private fadeEdges(layout: SceneLayout) {
+  private fadeEdges({ width, height }: SceneLayout) {
     const { ctx } = this;
-    const mask = ctx.createLinearGradient(0, 0, layout.width, 0);
-    mask.addColorStop(0, "rgba(0,0,0,0)");
-    mask.addColorStop(0.1, "rgba(0,0,0,1)");
-    mask.addColorStop(0.9, "rgba(0,0,0,1)");
-    mask.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.globalCompositeOperation = "destination-in";
-    ctx.fillStyle = mask;
-    ctx.fillRect(0, 0, layout.width, layout.height);
+    if (this.edgeFade?.width !== width) {
+      const gradient = ctx.createLinearGradient(0, 0, width, 0);
+      gradient.addColorStop(0, "#000");
+      gradient.addColorStop(0.1, "transparent");
+      gradient.addColorStop(0.9, "transparent");
+      gradient.addColorStop(1, "#000");
+      this.edgeFade = { width, gradient };
+    }
+    // Угасание то же, а середину холста больше не нужно повторно смешивать.
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = this.edgeFade.gradient;
+    ctx.fillRect(0, 0, width * 0.1, height);
+    ctx.fillRect(width * 0.9, 0, width * 0.1, height);
     ctx.globalCompositeOperation = "source-over";
   }
 
@@ -364,7 +356,8 @@ export class VibeScene {
     const a = this.activity;
     const idle = 1 - a;
     const base = button.r + 7;
-    const swing = 17 * power.amp * (1 + frame.punch * 0.55 * power.punch);
+    const pulse = (frame.bass * 2 + frame.punch * 1.8 * power.punch) * a;
+    const swing = Math.min(7, button.r * 0.2) * power.amp * (1 + frame.punch * 0.2);
 
     // На паузе кольцо дышит двойным ударом, как сердце: зовёт нажать
     const beat = (() => {
@@ -385,35 +378,11 @@ export class VibeScene {
     ctx.arc(button.x, button.y, haloRadius, 0, TAU);
     ctx.fill();
 
-    const contour = (values: Float32Array, gain: number, spin: number, color: Rgb, alpha: number, width: number, offset: number) => {
+    const contour = (energy: number, phase: number, color: Rgb, alpha: number, width: number, offset: number) => {
+      const breathing = (beat * 3 + .6 * Math.sin(t * 1.3 + phase)) * idle;
+      const radius = base + offset + pulse + Math.min(swing, energy * swing) * a + breathing;
       const path = new Path2D();
-      let firstX = 0;
-      let firstY = 0;
-      let prevX = 0;
-      let prevY = 0;
-      for (let k = 0; k <= RING_POINTS; k++) {
-        const theta = (k / RING_POINTS) * TAU;
-        // Снизу бас, сверху верхи, левая и правая половины зеркальны
-        const u = (1 - Math.sin(theta)) / 2;
-        const at = u * BANDS * 0.72;
-        const value = (sample(values, at - 1.5) + sample(values, at) * 2 + sample(values, at + 1.5)) / 4;
-        const wobble = (1.7 * Math.sin(3 * theta + t * 1.3) + 0.9 * Math.sin(5 * theta - t * 0.9)) * idle;
-        const r = base + offset + value * swing * gain * a + wobble + beat * 4.5 * idle;
-        const angle = theta + spin;
-        const x = button.x + Math.cos(angle) * r;
-        const y = button.y + Math.sin(angle) * r;
-        if (k === 0) {
-          path.moveTo(x, y);
-          firstX = x;
-          firstY = y;
-        } else {
-          path.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
-        }
-        prevX = x;
-        prevY = y;
-      }
-      path.quadraticCurveTo(prevX, prevY, firstX, firstY);
-      path.closePath();
+      path.arc(button.x, button.y, radius, 0, TAU);
       ctx.strokeStyle = rgba(color, alpha * 0.22);
       ctx.lineWidth = width * 4;
       ctx.stroke(path);
@@ -422,21 +391,31 @@ export class VibeScene {
       ctx.stroke(path);
     };
 
-    contour(frame.slow, 1.35, -t * 0.22, this.colorB, 0.42 + 0.2 * a, 1.2, 5);
-    contour(frame.bands, 1, t * 0.35, mix(this.colorA, { r: 255, g: 255, b: 255 }, 0.15), 0.6 + 0.35 * a, 2, 0);
+    const slowBass = (sample(frame.slow, 1) + sample(frame.slow, 5) + sample(frame.slow, 9)) / 3;
+    contour(slowBass * 1.35, 0, this.colorB, 0.42 + 0.2 * a, 1.2, 5);
+    contour(frame.bass * .65 + frame.energy * .35, Math.PI / 3,
+      mix(this.colorA, { r: 255, g: 255, b: 255 }, 0.15), 0.6 + 0.35 * a, 2, 0);
 
     // Орбита из точек: вспыхивает на верхах
     const dots = 42;
     const orbit = base + 27 + frame.punch * 15 * power.punch + beat * 3 * idle;
+    const marks = new Path2D();
+    const accents = new Path2D();
+    const light = 0.18 + frame.high * 0.55 * a + 0.1 * idle;
     for (let i = 0; i < dots; i++) {
       const angle = (i / dots) * TAU + t * 0.28;
-      const accent = i % 6 === 0 ? 1.7 : 1;
-      const size = (0.9 + frame.high * 1.6 * a) * accent;
-      ctx.fillStyle = rgba(this.colorA, (0.18 + frame.high * 0.55 * a + 0.1 * idle) * (accent > 1 ? 1 : 0.7));
-      ctx.beginPath();
-      ctx.arc(button.x + Math.cos(angle) * orbit, button.y + Math.sin(angle) * orbit, size, 0, TAU);
-      ctx.fill();
+      const isAccent = i % 6 === 0;
+      const target = isAccent ? accents : marks;
+      const size = (0.9 + frame.high * 1.6 * a) * (isAccent ? 1.7 : 1);
+      const x = button.x + Math.cos(angle) * orbit;
+      const y = button.y + Math.sin(angle) * orbit;
+      target.moveTo(x + size, y);
+      target.arc(x, y, size, 0, TAU);
     }
+    ctx.fillStyle = rgba(this.colorA, light * 0.7);
+    ctx.fill(marks);
+    ctx.fillStyle = rgba(this.colorA, light);
+    ctx.fill(accents);
 
     ctx.globalCompositeOperation = "source-over";
   }

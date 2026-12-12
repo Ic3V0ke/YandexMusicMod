@@ -53,6 +53,9 @@ export class Spectrum {
   private bassFast = 0;
   private bassSlow = 0;
   private lastKickAt = -1;
+  private sampleDue = 0;
+  private sampledLoudest = -160;
+  private sampledAudio = false;
 
   private setup(sampleRate: number) {
     this.sampleRate = sampleRate;
@@ -71,12 +74,19 @@ export class Spectrum {
   }
 
   /** dt в секундах, now в секундах */
-  update(dt: number, now: number): SpectrumFrame {
+  update(dt: number, now: number, playing = true): SpectrumFrame {
     const f = this.frame;
-    const analysers = liveAnalysers();
-    let haveData = false;
-
-    if (analysers.length > 0) {
+    if (!playing) { this.sampledAudio = false; this.sampleDue = 0; }
+    // FFT windows overlap heavily at high-refresh rates. Measure fresh spectra
+    // approximately 90 times per second while applying the time-based envelope
+    // and drawing on every display frame. No FFT when playback is stopped.
+    if (playing && now + .0002 >= this.sampleDue) {
+      const period = 1 / 90;
+      this.sampleDue = Math.max(now - period, this.sampleDue) + period;
+      if (this.sampleDue <= now) this.sampleDue = now + period;
+      const analysers = liveAnalysers();
+      this.sampledAudio = false;
+      if (analysers.length > 0) {
       const sampleRate = analysers[0]!.context.sampleRate;
       if (sampleRate !== this.sampleRate) this.setup(sampleRate);
 
@@ -101,10 +111,13 @@ export class Spectrum {
         if (db > loudest) loudest = db;
       }
 
-      haveData = loudest > -95;
-      // Опорный уровень мгновенно поднимается и медленно опускается, но не ниже -48: тишину не раздуваем
-      if (haveData) this.reference = Math.max(loudest, this.reference - 5 * dt, -48);
+      this.sampledLoudest = loudest;
+      this.sampledAudio = loudest > -95;
+      }
     }
+    const haveData = this.sampledAudio;
+    // Normalize and advance the envelopes on the display clock, not the FFT clock.
+    if (haveData) this.reference = Math.max(this.sampledLoudest, this.reference - 5 * dt, -48);
 
     const attack = 1 - Math.exp(-dt * 30);
     const release = 1 - Math.exp(-dt * 7.5);

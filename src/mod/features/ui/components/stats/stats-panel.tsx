@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -22,9 +22,11 @@ import { isStatsEnabled } from "~/mod/features/stats/settings";
 import { currentMonthPeriod, getAvailableMonths, getTrackMeta } from "~/mod/features/stats/store";
 import type { ArtistStat, Bucket, HistoryDay, Period, Summary, TrackStat } from "~/mod/features/stats/types";
 import { cn } from "@ui/lib/utils";
+import { useGlassActiveLens } from "../../glass/use-active-lens";
+import { EASE_IN, EASE_OUT, duration, distance, motionTime, retargetAnimation, subscribeMotion } from "../../../app-animations/motion";
 
 import { Cover } from "./cover";
-import { formatDuration, formatHoursLong, formatPlays, MONTH_NAMES, plural, prefersReducedMotion } from "./format";
+import { formatDuration, formatHoursLong, formatPlays, MONTH_NAMES, plural } from "./format";
 import { useCountUp, usePlayback, useStatsSummary } from "./hooks";
 import { MiniPlayer, useNativePlayerBar } from "./mini-player";
 import "./stats.css";
@@ -32,6 +34,8 @@ import "./stats.css";
 const PERIOD_STORAGE_KEY = "ymMod.stats.period";
 /** Сохраняем выбор «текущий месяц» словом, чтобы в следующем месяце открывался уже он */
 const CURRENT_MONTH = "current-month";
+const EXIT_TIME = 170;
+const getExitTime = () => motionTime(EXIT_TIME);
 
 type View = "overview" | "tracks" | "artists" | "history";
 
@@ -136,7 +140,6 @@ function PeriodSelect(props: { period: Period; onChange: (period: Period) => voi
     "sep",
     "all",
   ];
-  let index = 0;
 
   const choose = (next: Period) => {
     setOpen(false);
@@ -147,7 +150,7 @@ function PeriodSelect(props: { period: Period; onChange: (period: Period) => voi
     <div ref={rootRef} className="ymm-select" data-open={open}>
       <button
         type="button"
-        className="ymm-select-trigger"
+        className="ymm-select-trigger yavibe-control"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -159,7 +162,7 @@ function PeriodSelect(props: { period: Period; onChange: (period: Period) => voi
       </button>
 
       {open && (
-        <div className="ymm-select-menu" role="listbox" aria-label="Период">
+        <div className="ymm-select-menu yavibe-ui-panel" role="listbox" aria-label="Период">
           {options.map((option, i) =>
             option === "sep" ? (
               <div key={`sep${i}`} className="ymm-select-sep" />
@@ -170,7 +173,6 @@ function PeriodSelect(props: { period: Period; onChange: (period: Period) => voi
                 role="option"
                 aria-selected={option === props.period}
                 className="ymm-select-option"
-                style={cssVars({ "--i": index++ })}
                 onClick={() => choose(option)}
               >
                 {periodLabel(option)}
@@ -282,7 +284,7 @@ function TimeChart(props: { buckets: Bucket[] }) {
           <svg width={width} height={CHART_HEIGHT} className="ymm-chart-svg" aria-hidden="true">
             <defs>
               <linearGradient id="ymm-chart-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--ymm-amber)" stopOpacity="0.42" />
+                <stop offset="0%" stopColor="var(--ymm-amber)" stopOpacity="0.27" />
                 <stop offset="100%" stopColor="var(--ymm-amber)" stopOpacity="0" />
               </linearGradient>
             </defs>
@@ -387,7 +389,7 @@ function HeroCard(props: { summary: Summary }) {
   const art = coverUrl(summary.favoriteTrack?.cover, 800);
 
   return (
-    <section className="ymm-card ymm-hero">
+    <section className="ymm-card yavibe-card ymm-hero">
       {art && (
         <div className="ymm-hero-art" aria-hidden="true">
           <img src={art} alt="" draggable={false} />
@@ -410,7 +412,7 @@ function HeroCard(props: { summary: Summary }) {
 
 function StatCard(props: { icon: ReactNode; label: string; value: number }) {
   return (
-    <section className="ymm-card ymm-stat">
+    <section className="ymm-card yavibe-card ymm-stat">
       <h3 className="ymm-card-title ymm-card-title-light">
         {props.icon}
         {props.label}
@@ -452,7 +454,7 @@ function FavoriteTrackCard(props: {
 }) {
   const { track } = props;
   return (
-    <section className="ymm-card ymm-fav" style={cssVars({ "--tint": track.color ?? "#3a3f48" })}>
+    <section className="ymm-card yavibe-card ymm-fav" style={cssVars({ "--tint": track.color ?? "#3a3f48" })}>
       <div className="ymm-fav-cover">
         <Cover src={coverUrl(track.cover, 400)} alt={track.title} className="size-full rounded-[14px]" />
         <PlayCircle track={track} current={props.current} playing={props.playing} onPlay={props.onPlay} />
@@ -479,7 +481,7 @@ function FavoriteArtistCard(props: { artist: ArtistStat }) {
   const { artist } = props;
   const photo = coverUrl(artist.cover, 400);
   return (
-    <section className="ymm-card ymm-artist">
+    <section className="ymm-card yavibe-card ymm-artist">
       {photo && (
         <div className="ymm-artist-photo" aria-hidden="true">
           <img src={photo} alt="" draggable={false} />
@@ -555,7 +557,7 @@ function RepeatCard(props: {
   onAll: () => void;
 }) {
   return (
-    <section className="ymm-card ymm-list">
+    <section className="ymm-card yavibe-card ymm-list">
       <header className="ymm-list-head">
         <h3 className="ymm-card-title">
           <Repeat2 aria-hidden="true" />
@@ -586,7 +588,7 @@ function RepeatCard(props: {
 function ArtistTile(props: { artist: ArtistStat; rank: number; index: number }) {
   const { artist } = props;
   return (
-    <li className="ymm-card ymm-tile" style={cssVars({ "--i": Math.min(props.index, 14) })}>
+    <li className="ymm-card yavibe-card ymm-tile" style={cssVars({ "--i": Math.min(props.index, 14) })}>
       <div className="ymm-tile-photo">
         <Cover round={false} src={coverUrl(artist.cover, 400)} alt="" className="size-full rounded-none" />
         <span className="ymm-tile-rank">{pad2(props.rank)}</span>
@@ -647,7 +649,7 @@ function HistoryList(props: {
         return (
           <div key={day.key} className="contents">
             {showMonth && <h4 className="ymm-history-month">{monthTitle(month)}</h4>}
-            <section className="ymm-card ymm-day" style={cssVars({ "--i": Math.min(i, 12) })}>
+            <section className="ymm-card yavibe-card ymm-day" style={cssVars({ "--i": Math.min(i, 12) })}>
               <div className="ymm-day-date">
                 <b>{name.title}</b>
                 <span>{name.sub}</span>
@@ -756,7 +758,7 @@ function TracksView(props: ViewProps) {
   if (topTracks.length === 0) return <Quiet text="Названия треков ещё загружаются" />;
   return (
     <Rise index={0}>
-      <section className="ymm-card ymm-list">
+      <section className="ymm-card yavibe-card ymm-list">
         <ol className="ymm-rows">
           {topTracks.map((track, i) => (
             <TrackRow
@@ -823,7 +825,7 @@ function EmptyState(props: { collecting: boolean; anyData: boolean }) {
 }
 
 const HEADINGS: Record<View, { title: string; sub: (summary: Summary, period: Period) => string }> = {
-  overview: { title: "Твоя музыка в цифрах", sub: () => "Каждый трек — часть твоей истории." },
+  overview: { title: "Твоя музыка в цифрах", sub: () => "" },
   tracks: {
     title: "Треки",
     sub: (s, p) =>
@@ -843,14 +845,14 @@ const HEADINGS: Record<View, { title: string; sub: (summary: Summary, period: Pe
 // ===================== Боковая панель =====================
 
 function SideNav(props: { view: View; onChange: (view: View) => void }) {
-  const index = VIEWS.findIndex((item) => item.id === props.view);
+  const rail = useGlassActiveLens<HTMLElement>(props.view);
   return (
-    <nav className="ymm-nav" aria-label="Разделы статистики" style={cssVars({ "--active": index })}>
-      <span className="ymm-nav-pill" aria-hidden="true" />
+    <nav ref={rail} className="ymm-nav" aria-label="Разделы статистики">
       {VIEWS.map((item) => (
         <button
           key={item.id}
           type="button"
+          aria-label={item.label}
           className="ymm-nav-item"
           aria-current={item.id === props.view ? "page" : undefined}
           onClick={() => props.onChange(item.id)}
@@ -908,10 +910,27 @@ function PanelContent(props: { closing: boolean; onClose: () => void }) {
   const playback = usePlayback();
   const nativePlayerBar = useNativePlayerBar();
   const rootRef = useRef<HTMLDivElement>(null);
+  const motionRef = useRef<Animation | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const collecting = isStatsEnabled();
   const heading = HEADINGS[view];
+  const subtitle = heading.sub(summary, period);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    motionRef.current = retargetAnimation(root, motionRef.current,
+      { opacity: closing ? 1 : 0, translate: closing ? "0 0" : `0 ${distance(7)}px` },
+      { opacity: closing ? 0 : 1, translate: closing ? `0 ${distance(4)}px` : "0 0" },
+      { duration: duration(closing ? EXIT_TIME : 235), easing: closing ? EASE_IN : EASE_OUT,
+        fill: "both", id: "yavibe-statistics-surface" });
+  }, [closing]);
+
+  useLayoutEffect(() => () => {
+    motionRef.current?.cancel();
+    motionRef.current = null;
+  }, []);
 
   // Забираем фокус для клавиатуры и возвращаем его, когда панель закрывается
   useEffect(() => {
@@ -962,8 +981,9 @@ function PanelContent(props: { closing: boolean; onClose: () => void }) {
       aria-label="Статистика прослушиваний"
       tabIndex={-1}
       data-closing={closing}
+      inert={closing}
       data-dock={!nativePlayerBar}
-      className="ymm-stats-root fixed inset-x-0 z-[99980] flex overflow-hidden outline-none"
+      className="ymm-stats-root yavibe-page yavibe-ui-theme fixed inset-x-0 z-[99980] flex overflow-hidden outline-none"
       style={{
         top: "0px",
         // Родную панель плеера оставляем открытой. Там, где её нет («Моя волна»), панель доходит до низа
@@ -984,14 +1004,14 @@ function PanelContent(props: { closing: boolean; onClose: () => void }) {
       </aside>
 
       <div className="ymm-main">
-        <header className="ymm-head">
+        <header className="ymm-head yavibe-section-head">
           <div key={view} className="ymm-head-text">
-            <h2 className="ymm-heading ymm-head-title">{heading.title}</h2>
-            <p className="ymm-head-sub">{heading.sub(summary, period)}</p>
+            <h2 className="ymm-heading ymm-head-title yavibe-section-title">{heading.title}</h2>
+            {subtitle && <p className="ymm-head-sub">{subtitle}</p>}
           </div>
           <div className="ymm-head-actions">
             <PeriodSelect period={period} onChange={changePeriod} />
-            <button type="button" aria-label="Закрыть статистику" className="ymm-close" onClick={onClose}>
+            <button type="button" aria-label="Закрыть статистику" className="ymm-close yavibe-control" onClick={onClose}>
               <X aria-hidden="true" />
             </button>
           </div>
@@ -1036,6 +1056,7 @@ function PanelContent(props: { closing: boolean; onClose: () => void }) {
 export function StatsPanel(props: { open: boolean; onClose: () => void }) {
   const [rendered, setRendered] = useState(props.open);
   const [closing, setClosing] = useState(false);
+  const exitTime = useSyncExternalStore(subscribeMotion, getExitTime);
 
   useEffect(() => {
     if (props.open) {
@@ -1046,7 +1067,7 @@ export function StatsPanel(props: { open: boolean; onClose: () => void }) {
 
     if (!rendered) return;
 
-    if (prefersReducedMotion()) {
+    if (!exitTime) {
       setRendered(false);
       return;
     }
@@ -1055,10 +1076,10 @@ export function StatsPanel(props: { open: boolean; onClose: () => void }) {
     const timer = setTimeout(() => {
       setRendered(false);
       setClosing(false);
-    }, 280);
+    }, exitTime + 24);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.open]);
+  }, [props.open, exitTime]);
 
   if (!rendered) return null;
 

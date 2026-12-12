@@ -75,7 +75,7 @@ html[data-ymml-own-button]
 
 /* Панель текста */
 .ymml-root {
-  --ymml-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ymml-ease: var(--yavibe-motion-out);
   --ymml-fs: clamp(1.6rem, 2.8vw, 2.4rem);
   --ymml-blur: 1;
 
@@ -95,11 +95,11 @@ html[data-ymml-own-button]
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(18px) scale(0.985);
+  transform: translateY(calc(8px * var(--yavibe-motion-amount))) scale(.99);
   transition:
-    opacity 0.3s ease,
-    transform 0.5s var(--ymml-ease),
-    visibility 0s linear 0.5s,
+    opacity var(--yavibe-ui-exit) var(--yavibe-motion-in),
+    transform var(--yavibe-ui-exit) var(--yavibe-motion-in),
+    visibility 0s linear var(--yavibe-ui-exit),
     --ymml-base 1.2s ease,
     --ymml-glow-a 1.2s ease,
     --ymml-glow-b 1.2s ease,
@@ -112,8 +112,8 @@ html[data-ymml-own-button]
   pointer-events: auto;
   transform: none;
   transition:
-    opacity 0.35s ease,
-    transform 0.5s var(--ymml-ease),
+    opacity var(--yavibe-ui-fast) var(--ymml-ease),
+    transform var(--yavibe-ui-enter) var(--yavibe-motion-settle),
     visibility 0s,
     --ymml-base 1.2s ease,
     --ymml-glow-a 1.2s ease,
@@ -312,6 +312,7 @@ html[data-ymml-own-button]
 
 /* Текст */
 .ymml-scroll {
+  contain: layout;
   position: relative;
   z-index: 1;
   flex: 1;
@@ -521,56 +522,6 @@ html[data-ymml-own-button]
   display: none;
 }
 
-.ymml-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  width: min(480px, 80%);
-  margin-bottom: 8px;
-}
-
-.ymml-skeleton[hidden] {
-  display: none;
-}
-
-.ymml-skeleton i {
-  display: block;
-  height: 22px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  animation: ymml-pulse 1.5s ease-in-out infinite;
-}
-
-.ymml-skeleton i:nth-child(1) {
-  width: 72%;
-}
-.ymml-skeleton i:nth-child(2) {
-  width: 94%;
-  animation-delay: 0.15s;
-}
-.ymml-skeleton i:nth-child(3) {
-  width: 58%;
-  animation-delay: 0.3s;
-}
-.ymml-skeleton i:nth-child(4) {
-  width: 84%;
-  animation-delay: 0.45s;
-}
-.ymml-skeleton i:nth-child(5) {
-  width: 66%;
-  animation-delay: 0.6s;
-}
-
-@keyframes ymml-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
 /* Возврат к текущей строке после ручной прокрутки */
 .ymml-follow {
   position: absolute;
@@ -636,8 +587,7 @@ html[data-ymml-own-button]
 
   .ymml-bg::before,
   .ymml-bg::after,
-  .ymml-line.is-active .ymml-dots,
-  .ymml-skeleton i {
+  .ymml-line.is-active .ymml-dots {
     animation: none;
   }
 
@@ -713,3 +663,73 @@ html[data-ymml-own-button]
 .ymml-root[data-approx="true"] .ymml-line:not(.is-gap) {
   cursor: copy;
 }
+
+/* The Wave background remains fully visible behind the lyric column. */
+.ymml-root[data-wave] {
+  --ymml-fs: clamp(20px, calc(var(--ymml-wave-column) * .058), 38px);
+  position: absolute;
+  z-index: 3;
+  inset: clamp(46px, 8vh, 84px) auto clamp(82px, 14vh, 136px) var(--ymml-wave-start, 0px);
+  width: var(--ymml-wave-column);
+  min-height: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  transform: none;
+  transition: none;
+  isolation: isolate;
+}
+
+.ymml-root[data-wave][data-wave-visible] { visibility: visible; }
+.ymml-root[data-wave][data-size="s"] { --ymml-fs: clamp(17px, calc(var(--ymml-wave-column) * .049), 31px); }
+.ymml-root[data-wave][data-size="l"] { --ymml-fs: clamp(23px, calc(var(--ymml-wave-column) * .071), 48px); }
+
+.ymml-root[data-wave] .ymml-bg,
+.ymml-root[data-wave] .ymml-bg::before,
+.ymml-root[data-wave] .ymml-bg::after,
+.ymml-root[data-wave] :is(.ymml-scrim, .ymml-cover, .ymml-meta) {
+  display: none;
+}
+
+.ymml-root[data-wave] .ymml-head {
+  min-height: 46px;
+  gap: 0;
+  padding: 2px 6px 6px;
+}
+
+.ymml-root[data-wave] .ymml-tools { width: 100%; margin: 0; gap: 6px; flex-wrap: wrap; }
+.ymml-root[data-wave] .ymml-close { margin-inline-start: auto; }
+.ymml-root[data-wave] .ymml-btn { width: 34px; height: 34px; }
+.ymml-root[data-wave] .ymml-offset { height: 34px; }
+.ymml-root[data-wave] .ymml-offset .ymml-btn { width: 29px; height: 29px; }
+.ymml-root[data-wave] .ymml-offset-value { min-width: 43px; }
+.ymml-root[data-wave] .ymml-translate { height: 34px; padding-inline: 9px; font-size: 12px; }
+.ymml-root[data-wave] .ymml-translation-status { padding: 0 8px 4px; }
+
+.ymml-root[data-wave] .ymml-scroll { mask-image: linear-gradient(transparent, #000 32px, #000 calc(100% - 45px), transparent); }
+.ymml-root[data-wave][data-sync="unsynced"] .ymml-scroll { mask-image: none; }
+.ymml-root[data-wave] .ymml-lines { margin: 0; padding-inline: 10px 20px; }
+.ymml-root[data-wave] .ymml-line { padding-block: 9px; letter-spacing: -.024em; }
+.ymml-root[data-wave] .ymml-line:not(.is-active, .is-plain, :hover) {
+  opacity: max(.34, calc(.72 - var(--ymml-d) * .09));
+  filter: blur(calc(min(var(--ymml-d), 3) * var(--ymml-blur) * .28px));
+  transform: none;
+}
+.ymml-root[data-wave] .ymml-line.is-active { transform: none; }
+.ymml-root[data-wave] .ymml-line.is-plain { font-size: calc(var(--ymml-fs) * .86); }
+.ymml-root[data-wave] .ymml-state { inset: 46px 8px 36px; text-align: start; align-items: flex-start; }
+.ymml-root[data-wave] .ymml-state-title { font-size: clamp(15px, 2vw, 21px); }
+.ymml-root[data-wave][data-sync="loading"] .ymml-state-title { font-size: 14px; opacity: .8; font-weight: 500; }
+.ymml-root[data-wave] .ymml-foot { justify-content: flex-start; flex-wrap: wrap; align-items: center; padding: 6px 8px 4px; opacity: .74; }
+.ymml-root[data-wave] .ymml-stage { clip-path: inset(46px 0 30px); opacity: .83; }
+.ymml-root[data-wave] .ymml-follow { inset-inline-end: 10px; bottom: 36px; }
+.ymml-root[data-wave][data-wave-compact] {
+  inset: auto;
+  position: relative;
+  height: clamp(300px, calc(var(--wave-height) * .65), 450px);
+  width: min(100% - 36px, 580px);
+  margin: 0 auto 34px;
+}
+.ymml-root[data-wave][data-wave-compact]:not([data-wave-visible]) { display: none; }
+.ymml-root[data-anchor-mode] .ymml-line.is-plain { cursor: copy; }
+.ymml-anchor { height: 28px; }

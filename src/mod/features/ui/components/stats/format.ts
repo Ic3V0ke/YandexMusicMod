@@ -46,11 +46,3 @@ export function formatPlays(count: number): string {
   const n = Math.round(count);
   return `${n.toLocaleString("ru-RU")} ${plural(n, "прослушивание", "прослушивания", "прослушиваний")}`;
 }
-
-export function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}

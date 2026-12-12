@@ -1,6 +1,6 @@
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Accordion, AccordionContent, AccordionItem } from "@ui/components/ui/accordion";
 import { cn } from "@ui/lib/utils";
@@ -24,18 +24,25 @@ export function ExpandableCard(props: {
   contentClassName?: string | undefined;
   className?: string | undefined;
 }) {
-  const [value] = useState(() => Math.random().toString());
+  const value = useId();
+  const contentId = `${value}-content`;
+  const [open, setOpen] = useState(props.opened ? value : "");
+  const [visited, setVisited] = useState(Boolean(props.opened));
 
   return (
     <Accordion
       type="single"
       collapsible
       className={cn("ymd-card", props.className)}
-      defaultValue={props.opened ? value : undefined}
+      value={open}
+      onValueChange={(next) => {
+        setOpen(next);
+        if (next && !visited) setVisited(true);
+      }}
     >
       <AccordionItem value={value} className="group border-b-0">
         <AccordionPrimitive.Header className="flex">
-          <AccordionPrimitive.Trigger className={cn("ymd-card-trigger", props.titleClassName)}>
+          <AccordionPrimitive.Trigger aria-controls={contentId} className={cn("ymd-card-trigger", props.titleClassName)}>
             <span className="ymd-card-icon" aria-hidden="true">
               {props.icon}
             </span>
@@ -51,9 +58,11 @@ export function ExpandableCard(props: {
             </span>
           </AccordionPrimitive.Trigger>
         </AccordionPrimitive.Header>
-        <AccordionContent className={cn("ymd-card-body flex flex-col gap-4 px-3 pt-0.5 pb-4", props.contentClassName)}>
-          {props.children}
-        </AccordionContent>
+        {visited ? (
+          <AccordionContent id={contentId} className={cn("ymd-card-body flex flex-col gap-4 px-3 pt-0.5 pb-4", props.contentClassName)}>
+            {props.children}
+          </AccordionContent>
+        ) : <div id={contentId} hidden />}
       </AccordionItem>
     </Accordion>
   );

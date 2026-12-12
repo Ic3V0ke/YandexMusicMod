@@ -2,6 +2,7 @@
 // Используется API мобильного приложения с гостевым токеном (тот же, что в external-apis/genius).
 
 import { normalize, scoreCandidate, titleVariants, type MatchInfo } from "../match";
+import type { RequestContext } from "../requests";
 import { checkStatus, http } from "./http";
 import type { SourceResult } from "./types";
 
@@ -51,7 +52,7 @@ export function cleanText(raw: string): string {
   return out.join("\n");
 }
 
-export async function lookupGenius(info: MatchInfo): Promise<SourceResult | null> {
+export async function lookupGenius(info: MatchInfo, context?: RequestContext): Promise<SourceResult | null> {
   const artist = info.artists[0] ?? "";
   const [title = info.title] = titleVariants(info);
 
@@ -59,7 +60,7 @@ export async function lookupGenius(info: MatchInfo): Promise<SourceResult | null
     url: `${API}/search/multi?q=${encodeURIComponent(`${artist} ${title}`.trim())}`,
     headers: HEADERS,
     timeoutMs: 5000,
-  });
+  }, context);
   if (!checkStatus(response, "Genius")) return null;
 
   const sections: any[] = response.data?.response?.sections ?? [];
@@ -86,7 +87,7 @@ export async function lookupGenius(info: MatchInfo): Promise<SourceResult | null
   }
   if (!best) return null;
 
-  const song = await http({ url: `${API}/songs/${best.hit.id}?text_format=dom`, headers: HEADERS, timeoutMs: 5000 });
+  const song = await http({ url: `${API}/songs/${best.hit.id}?text_format=dom`, headers: HEADERS, timeoutMs: 5000 }, context);
   if (!checkStatus(song, "Genius")) return null;
 
   const dom = song.data?.response?.song?.lyrics?.dom;

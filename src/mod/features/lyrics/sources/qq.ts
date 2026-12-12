@@ -1,5 +1,6 @@
 import { pickBest, titleVariants, type Candidate, type MatchInfo } from "../match";
 import { parseLrc } from "../lrc";
+import type { RequestContext } from "../requests";
 import { checkStatus, http } from "./http";
 import { lyricLinesToLrc, type SourceResult } from "./types";
 import { qrcToLrc } from "./word-formats";
@@ -10,7 +11,7 @@ const HEADERS = {
 };
 const LYRIC_METHOD = "music.musichallSong.PlayLyricInfo.GetPlayLyricInfo";
 
-async function search(query: string) {
+async function search(query: string, context?: RequestContext) {
   const response = await http({
     url: `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?${new URLSearchParams({
       w: query,
@@ -25,7 +26,7 @@ async function search(query: string) {
     })}`,
     headers: HEADERS,
     timeoutMs: 4500,
-  });
+  }, context);
   if (!checkStatus(response, "QQ Music")) return [];
   return Array.isArray(response.data?.data?.song?.list) ? response.data.data.song.list : [];
 }
@@ -34,10 +35,10 @@ function decodeBase64(value: string): string {
   return new TextDecoder().decode(Uint8Array.from(atob(value), (char) => char.charCodeAt(0)));
 }
 
-export async function lookupQq(info: MatchInfo): Promise<SourceResult | null> {
+export async function lookupQq(info: MatchInfo, context?: RequestContext): Promise<SourceResult | null> {
   const artist = info.artists[0] ?? "";
   const [title = info.title] = titleVariants(info);
-  let items = await search(`${artist} ${title}`.trim());
+  let items = await search(`${artist} ${title}`.trim(), context);
   const candidates = () =>
     items.map((item: any) => ({
       item,
@@ -48,7 +49,7 @@ export async function lookupQq(info: MatchInfo): Promise<SourceResult | null> {
     }));
   let best = pickBest<Candidate & { item: any }>(info, candidates());
   if (!best && title !== info.title) {
-    items = await search(`${artist} ${info.title}`.trim());
+    items = await search(`${artist} ${info.title}`.trim(), context);
     best = pickBest<Candidate & { item: any }>(info, candidates());
   }
   if (!best) return null;
@@ -73,10 +74,10 @@ export async function lookupQq(info: MatchInfo): Promise<SourceResult | null> {
       },
     },
     timeoutMs: 5000,
-  });
+  }, context);
   if (!checkStatus(response, "QQ Music")) return null;
 
-  const matched = { title: best.trackName, artist: best.artistName, duration: best.duration };
+  const matched = { title: best.trackName, artist: best.artistName, duration: best.duration, album: best.albumName };
   const lyric = response.data?.[LYRIC_METHOD]?.data?.lyric;
   const decode = window.yandexMusicMod?.decodeQrc;
   if (typeof lyric === "string" && lyric && decode) {
@@ -102,7 +103,7 @@ export async function lookupQq(info: MatchInfo): Promise<SourceResult | null> {
       })}`,
       headers: HEADERS,
       timeoutMs: 4500,
-    });
+    }, context);
     if (checkStatus(fallback, "QQ Music") && typeof fallback.data?.lyric === "string") {
       const raw = decodeBase64(fallback.data.lyric);
       const lines = parseLrc(raw).filter((line) => !/^(?:Lyrics by|Composed by|Produced by|作词|作曲|编曲)/i.test(line.text));

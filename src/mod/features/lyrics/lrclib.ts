@@ -1,6 +1,8 @@
 // Клиент LRCLIB: https://lrclib.net/docs
 
 import { pickBest, titleVariants, type MatchInfo } from "./match";
+import { delayRequest, TransientError, type RequestContext } from "./requests";
+import { http } from "./sources/http";
 
 const BASE_URL = "https://lrclib.net/api";
 const TOTAL_BUDGET_MS = 8000;
@@ -27,122 +29,35 @@ export type LookupResult =
   | { kind: "instrumental"; item: LrclibItem }
   | { kind: "miss" };
 
-/** Временная ошибка: сеть, таймаут, ответ 5xx. Такой результат нельзя кэшировать */
-export class TransientError extends Error {
-  retryAfterMs: number | undefined;
+export { TransientError } from "./requests";
 
-  constructor(message: string, retryAfterMs?: number) {
-    super(message);
-    this.name = "TransientError";
-    this.retryAfterMs = retryAfterMs;
-  }
-}
-
-type IpcAxios = (config: Record<string, unknown>) => Promise<{
-  success: boolean;
-  data?: any;
-  status?: number;
-  headers?: Record<string, unknown>;
-}>;
-
-const USER_AGENT = `YandexMusicBetaMod/${import.meta.env?.VITE_MOD_VERSION ?? "dev"} (https://github.com/Stephanzion/YandexMusicBetaMod)`;
-
+const USER_AGENT = "YAVIBE/" + (import.meta.env?.VITE_MOD_VERSION ?? "dev");
 let failStreak = 0;
 let blockedUntil = 0;
 
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new TransientError("Время ожидания истекло")), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
-type RawResponse = { status: number; data: any; retryAfterMs?: number | undefined };
-
-// Запрос идёт через main процесс: там можно задать User-Agent, который просит указывать LRCLIB
-async function rawGet(url: string, timeoutMs: number): Promise<RawResponse> {
-  const ipcAxios = window.yandexMusicMod?.axios as unknown as IpcAxios | undefined;
-
-  if (typeof ipcAxios === "function") {
-    try {
-      const response = await withTimeout(
-        ipcAxios({
-          url,
-          method: "GET",
-          timeout: timeoutMs,
-          headers: { "User-Agent": USER_AGENT, "Lrclib-Client": USER_AGENT },
-        }),
-        timeoutMs + 500,
-      );
-      const retryAfter = Number(response.headers?.["retry-after"]);
-      return {
-        status: response.status ?? 0,
-        data: response.data,
-        retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
-      };
-    } catch (error) {
-      console.warn("[lyrics] Запрос через main процесс не удался, пробуем fetch:", error);
-    }
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(url, { signal: controller.signal, headers: { "Lrclib-Client": USER_AGENT } });
-      const text = await response.text();
-      let data: any = null;
-      try {
-        data = text ? JSON.parse(text) : null;
-      } catch {}
-      const retryAfter = Number(response.headers.get("retry-after"));
-      return {
-        status: response.status,
-        data,
-        retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
-      };
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch (error) {
-    throw new TransientError(`Сеть недоступна: ${error}`);
-  }
-}
-
-/** GET с повторами при временных ошибках. Возвращает null для 404 */
-async function request(path: string, params: Record<string, string>, deadline: number): Promise<any | null> {
-  const url = `${BASE_URL}${path}?${new URLSearchParams(params).toString()}`;
+async function request(
+  path: string, params: Record<string, string>, deadline: number, context?: RequestContext,
+): Promise<unknown> {
+  const url = BASE_URL + path + "?" + new URLSearchParams(params);
   const delays = [300, 900];
 
   for (let attempt = 0; ; attempt++) {
+    context?.signal.throwIfAborted();
     const remaining = deadline - Date.now();
     if (remaining < 500) throw new TransientError("Время ожидания истекло");
-
     try {
-      const response = await rawGet(url, Math.min(REQUEST_TIMEOUT_MS, remaining));
-
+      const response = await http({
+        url, timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remaining),
+        headers: { "User-Agent": USER_AGENT, "Lrclib-Client": USER_AGENT },
+      }, context);
       if (response.status === 200) return response.data;
       if (response.status === 404 || response.status === 400) return null;
-      throw new TransientError(`LRCLIB ответил ${response.status}`, response.retryAfterMs);
+      throw new TransientError("LRCLIB ответил " + response.status, response.retryAfterMs);
     } catch (error) {
       if (!(error instanceof TransientError)) throw error;
-
       const delay = error.retryAfterMs ?? (delays[attempt] ?? 0) + Math.random() * 150;
       if (attempt >= delays.length || deadline - Date.now() < delay + 1200) throw error;
-      await sleep(delay);
+      await delayRequest(delay, context?.signal);
     }
   }
 }
@@ -169,7 +84,7 @@ function asItems(value: any): LrclibItem[] {
 }
 
 /** Поиск текста: точный запрос и поиск по названию идут параллельно, дальше запросы расширяются */
-export async function lookup(info: MatchInfo): Promise<LookupResult> {
+export async function lookup(info: MatchInfo, context?: RequestContext): Promise<LookupResult> {
   if (Date.now() < blockedUntil) throw new TransientError("LRCLIB временно недоступен");
 
   const deadline = Date.now() + TOTAL_BUDGET_MS;
@@ -184,52 +99,40 @@ export async function lookup(info: MatchInfo): Promise<LookupResult> {
     return params;
   };
 
-  const rounds: Array<Array<() => Promise<any>>> = [
-    [
-      () => request("/get", getParams(true, title), deadline),
-      () => request("/search", { track_name: title, artist_name: artist }, deadline),
-    ],
-    [
-      () => request("/get", getParams(false, otherTitles[0] ?? title), deadline),
-      () => request("/search", { q: `${artist} ${title}`.trim() }, deadline),
-    ],
-    [() => request("/search", { q: title }, deadline)],
+  const rounds = [
+    () => request("/get", getParams(true, title), deadline, context),
+    () => request("/search", { track_name: title, artist_name: artist }, deadline, context),
+    () => request("/get", getParams(false, otherTitles[0] ?? title), deadline, context),
+    () => request("/search", { q: title }, deadline, context),
   ];
-
   let failures = 0;
   let requests = 0;
   const seen = new Set<number>();
   const candidates: LrclibItem[] = [];
   let outcome: LookupResult = { kind: "miss" };
 
-  for (const round of rounds) {
+  for (const run of rounds) {
+    context?.signal.throwIfAborted();
     if (deadline - Date.now() < 800) break;
 
-    const settled = await Promise.allSettled(round.map((run) => run()));
-    for (const result of settled) {
-      requests++;
-      if (result.status === "rejected") {
-        failures++;
-        continue;
-      }
-      for (const item of asItems(result.value)) {
+    requests++;
+    try {
+      for (const item of asItems(await run())) {
         if (item.id && seen.has(item.id)) continue;
         if (item.id) seen.add(item.id);
         candidates.push(item);
       }
+    } catch {
+      context?.signal.throwIfAborted();
+      failures++;
     }
 
-    const best =
-      pickBest(
-        info,
-        candidates.filter((item) => item.hasWordSync && item.lyricsfile),
-      ) ?? pickBest(info, candidates);
+    const best = pickBest(info, candidates);
     if (best) {
-      outcome =
-        best.instrumental && !best.syncedLyrics && !best.plainLyrics
-          ? { kind: "instrumental", item: best }
-          : { kind: "found", item: best };
-      break;
+      outcome = best.instrumental && !best.syncedLyrics && !best.plainLyrics
+        ? { kind: "instrumental", item: best }
+        : { kind: "found", item: best };
+      if (best.syncedLyrics || best.lyricsfile || best.instrumental) break;
     }
   }
 

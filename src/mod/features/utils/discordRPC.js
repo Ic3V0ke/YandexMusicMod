@@ -163,8 +163,10 @@ function buildActivity(state) {
 
   const durationSec = Number(state.duration) > 0 ? Number(state.duration) : Number(track.durationMs) / 1000 || 0;
   const positionSec = Math.max(0, Number(state.position) || 0);
-  const durationMs = Math.round(durationSec * 1000);
-  const positionMs = Math.round(durationMs > 0 ? Math.min(positionSec * 1000, durationMs) : positionSec * 1000);
+  const rate = Number.isFinite(state.rate) && state.rate > 0 ? state.rate : 1;
+  const durationMs = Math.round(durationSec * 1000 / rate);
+  const elapsedMs = positionSec * 1000 / rate;
+  const positionMs = Math.round(durationMs > 0 ? Math.min(elapsedMs, durationMs) : elapsedMs);
   const startMs = Date.now() - positionMs;
 
   const trackUrl =
@@ -195,7 +197,7 @@ function buildActivity(state) {
     activity.detailsUrl = trackUrl;
   }
 
-  return { key: `${track.id}|${title}|${artists}|${durationMs}|${state.showModButton ? 1 : 0}`, startMs, activity };
+  return { key: `${track.id}|${title}|${artists}|${durationMs}|${rate}|${state.showModButton ? 1 : 0}`, startMs, activity };
 }
 
 async function apply(desired) {

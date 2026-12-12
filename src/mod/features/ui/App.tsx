@@ -2,12 +2,10 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@ui/components/ui/sheet";
 import { ScrollArea } from "@ui/components/ui/scroll-area";
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Toaster } from "@ui/components/ui/sonner";
 
-import { Playground } from "@ui/components/playground";
-import { IPChecker } from "@ui/components/ip-checker";
 import { FontChanger } from "@ui/components/font-changer";
 import { Devtools } from "@ui/components/devtools";
 import { Downloader } from "@ui/components/downloader";
@@ -23,107 +21,135 @@ import { Lyrics } from "@ui/components/lyrics";
 import { ImmersivePlayer } from "@ui/components/immersive-player";
 import { AppAnimations } from "@ui/components/app-animations";
 import { Visualizer } from "@ui/components/visualizer";
+import { AmbientAppearance } from "@ui/components/ambient-appearance";
 import { StatsEntry, StatsSettings } from "@ui/components/stats";
 import { ListenTogetherEntry } from "@ui/components/listen-together-entry";
 import { ListenTogetherIsland } from "@ui/components/listen-together-island";
 import { Updates } from "@ui/components/updates";
 import { UpdateIsland } from "@ui/components/update-island";
+import { bindNativeSidebar } from "./sidebar/native-sidebar";
+import { bindCatalog } from "./catalog";
+import { bindPlayerBar } from "./playerbar";
+import { AudioLabPanel } from "../audio-lab/panel";
+import { TimeLabPanel } from "../time-lab/panel";
+import { TransitionPanel } from "../transition-engine/panel";
 
 import { Button } from "./components/ui/button";
 import { MenuIcon } from "@ui/components/design/design";
 
 import { ArrowLeft } from "lucide-react";
 
-const IS_DEV = false;
+function SettingsSections({ devtoolsEnabled }: { devtoolsEnabled: boolean }) {
+  const [phase, setPhase] = useState(0);
+
+  useEffect(() => {
+    if (phase === 2) return;
+    // Let the dialog reach its first frame before the settings mount and read their values.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => startTransition(() => setPhase(phase + 1)));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [phase]);
+
+  return (
+    <div className="ymd-cascade flex flex-col gap-2 px-3 py-3" aria-busy={phase < 2}>
+      {phase >= 1 && (
+        <>
+          <Downloader />
+          <Updates />
+          <NewYearSnowfall />
+          <DiscordRPC />
+          <AutoLiker />
+          <Lyrics />
+        </>
+      )}
+      {phase >= 2 && (
+        <>
+          <Visualizer />
+          <AmbientAppearance />
+          <StatsSettings />
+          <ImmersivePlayer />
+          <AppAnimations />
+          <CustomThemes />
+          <FontChanger />
+          <ScaleChanger />
+          <AutoBestQuality />
+          <Settings />
+          <Devtools />
+          {devtoolsEnabled && <ExperimentsToggle />}
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function App() {
-  const [mountNode, setMountNode] = useState<HTMLDivElement | null>(null);
-  const [isSheetOpen, setIsSheetOpen] = useState(IS_DEV);
+  const [sidebarTools] = useState(() => {
+    const element = document.createElement("div");
+    element.className = "yavibe-sidebar-tools";
+    return element;
+  });
+  const [sidebarOverlays] = useState(() => {
+    const element = document.createElement("div");
+    element.className = "yavibe-sidebar-overlays";
+    return element;
+  });
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [devtoolsEnabled, setDevtoolsEnabled] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      setDevtoolsEnabled((await window.yandexMusicMod.getStorageValue("devtools/enabled")) || false);
-    })();
-
-    window.yandexMusicMod.onStorageChanged((key: string, value: any) => {
-      if (key.includes("devtools/enabled")) setDevtoolsEnabled(value);
-    });
-  }, []);
+  useEffect(() => bindNativeSidebar(sidebarTools, sidebarOverlays), [sidebarTools, sidebarOverlays]);
+  useEffect(bindCatalog, []);
+  useEffect(bindPlayerBar, []);
 
   useEffect(() => {
-    const targetSelector = 'div[class*="NavbarDesktopUserWidget_userProfileContainer"]';
-    const containerId = "mod-sheet-container";
-
-    const checkAndPlaceButton = () => {
-      const targetElement = IS_DEV ? document.body : document.querySelector(targetSelector);
-      let container = document.getElementById(containerId) as HTMLDivElement | null;
-
-      if (targetElement) {
-        if (!container) {
-          container = document.createElement("div");
-          container.id = containerId;
-          container.style.display = "flex";
-          container.style.justifyContent = "center";
-
-          targetElement.parentNode?.insertBefore(container, targetElement);
-        }
-        setMountNode(container);
-      } else {
-        if (container) {
-          container.remove();
-        }
-        setMountNode(null);
-      }
-    };
-
-    checkAndPlaceButton();
-
-    const observer = new MutationObserver(checkAndPlaceButton);
-
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
+    let active = true;
+    void window.yandexMusicMod.getStorageValue("devtools/enabled").then((value: unknown) => {
+      if (active) setDevtoolsEnabled(Boolean(value));
     });
-
+    const unsubscribe = window.yandexMusicMod.onStorageChanged((key: string, value: unknown) => {
+      if (key === "devtools/enabled") setDevtoolsEnabled(Boolean(value));
+    });
     return () => {
-      observer.disconnect();
-      const container = document.getElementById(containerId);
-      if (container) {
-        container.remove();
-      }
+      active = false;
+      unsubscribe();
     };
   }, []);
-
-  const sheetTrigger = (
-    <>
-      <SheetTrigger className="ymd-nav-btn" data-open={isSheetOpen}>
-        <MenuIcon />
-        <span className="trigger-text hidden lg:inline">Меню мода</span>
-        <Toaster position="bottom-right" />
-      </SheetTrigger>
-
-      <NewYearSnowfallAnimation />
-    </>
-  );
 
   return (
     <ThemeProvider>
       <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
-        {mountNode && createPortal(sheetTrigger, mountNode)}
+        {createPortal(
+          <>
+            <div id="mod-listen-together-container">
+              <ListenTogetherEntry />
+            </div>
+            <div id="mod-stats-container">
+              <StatsEntry />
+            </div>
+            <div id="mod-sheet-container">
+              <SheetTrigger
+                className="ymd-nav-btn yavibe-sidebar-action yavibe-glass-button"
+                aria-label="Настройки YAVIBE"
+                data-yavibe-tooltip="Настройки YAVIBE"
+                data-open={isSheetOpen}
+              >
+                <MenuIcon />
+                <span className="yavibe-sidebar-label">Настройки YAVIBE</span>
+              </SheetTrigger>
+            </div>
+          </>,
+          sidebarTools,
+        )}
         <SheetContent
           side="left"
-          className="ymd-sheet inset-y-auto top-[calc(var(--ym-spacer-size-xxxl,0px)+8px)] bottom-3 left-3 h-auto w-[min(460px,calc(100%-24px))] gap-0 overflow-hidden rounded-[22px] border border-border shadow-[0_30px_80px_-20px_rgb(0_0_0/0.6)] lg:w-[460px] lg:max-w-[460px]"
+          className="ymd-sheet yavibe-ui-panel yavibe-ui-theme"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           {/* Шапка */}
-          <div className="ymd-sheet-head flex items-start gap-3 px-5 pt-6 pb-5">
+          <div className="ymd-sheet-head yavibe-section-head flex items-start gap-3 px-5 pt-5 pb-4">
             <div className="min-w-0 flex-1">
-              <SheetTitle className="ymd-sheet-title">
-                Меню мода<i>.</i>
-              </SheetTitle>
-              <SheetDescription className="mt-3 flex items-center gap-2 text-[13.5px]">
-                YAVIBE
+              <SheetTitle className="ymd-sheet-title yavibe-section-title">Настройки YAVIBE</SheetTitle>
+              <SheetDescription className="mt-1.5">
                 <span className="ymd-version">v{import.meta.env.VITE_MOD_VERSION}</span>
               </SheetDescription>
             </div>
@@ -131,40 +157,12 @@ export default function App() {
 
           {/* Разделы */}
           <ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
-            <div className="ymd-cascade flex flex-col gap-2 px-3 pt-1 pb-3">
-              {/* Проверка IP адреса на геолокацию, отключил за ненадобностью */}
-              {/* {devtoolsEnabled && <IPChecker />} */}
-
-              <Downloader />
-              <Updates />
-              <NewYearSnowfall />
-              <DiscordRPC />
-              <AutoLiker />
-              <Lyrics />
-              <Visualizer />
-              <StatsSettings />
-              <ImmersivePlayer />
-              <AppAnimations />
-              <CustomThemes />
-              <FontChanger />
-              <ScaleChanger />
-              <AutoBestQuality />
-
-              <Settings />
-              <Devtools />
-
-              {devtoolsEnabled && (
-                <>
-                  <ExperimentsToggle />
-                  {/* <Playground /> */}
-                </>
-              )}
-            </div>
+            <SettingsSections devtoolsEnabled={devtoolsEnabled} />
           </ScrollArea>
 
           {/* Низ */}
-          <div className="border-t border-border p-3">
-            <Button variant="ghost" size="lg" className="w-full" onClick={() => setIsSheetOpen(false)}>
+          <div className="ymd-sheet-footer p-3">
+            <Button variant="outline" className="yavibe-control w-full" onClick={() => setIsSheetOpen(false)}>
               <ArrowLeft />
               Назад
             </Button>
@@ -172,11 +170,18 @@ export default function App() {
         </SheetContent>
       </Sheet>
 
-      {/* Отдельные кнопки и панели работают при закрытом меню мода */}
-      <ListenTogetherEntry />
-      <StatsEntry />
+      {createPortal(
+        <>
+          <Toaster position="bottom-right" />
+          <NewYearSnowfallAnimation />
+        </>,
+        sidebarOverlays,
+      )}
       {createPortal(<ListenTogetherIsland />, document.body)}
       <UpdateIsland />
+      <AudioLabPanel />
+      <TimeLabPanel />
+      <TransitionPanel />
     </ThemeProvider>
   );
 }

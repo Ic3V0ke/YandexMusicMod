@@ -1,0 +1,179 @@
+/* These colours stay local to the backdrop, even during a palette transition. */
+@property --ymv-ambient-base {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #161616;
+}
+
+@property --ymv-ambient-glow {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #282828;
+}
+
+@property --ymv-ambient-glow2 {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #242424;
+}
+
+body[data-yavibe-ambient-visible] {
+  isolation: isolate;
+}
+
+:is([data-yavibe-ambient-backdrop], [data-yavibe-ambient-stats]) {
+  --ymv-ambient-strength: 1;
+  --ymv-ambient-ground: #090909;
+  --ymv-ambient-upper: color-mix(in srgb, var(--ymv-ambient-glow) calc(73% * var(--ymv-ambient-strength)), transparent);
+  --ymv-ambient-lower: color-mix(in srgb, var(--ymv-ambient-glow2) calc(75% * var(--ymv-ambient-strength)), transparent);
+  --ymv-ambient-side: color-mix(in srgb, var(--ymv-ambient-base) calc(100% * var(--ymv-ambient-strength)), transparent);
+  background:
+    radial-gradient(ellipse 58% 68% at 50% 6%, var(--ymv-ambient-upper), transparent 100%),
+    radial-gradient(ellipse 68% 71% at 50% 86%, var(--ymv-ambient-lower), transparent 96%),
+    radial-gradient(ellipse 52% 76% at 27% 6%, var(--ymv-ambient-side), transparent 90%),
+    var(--ymv-ambient-ground);
+}
+
+[data-yavibe-ambient-backdrop] {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ym-light-theme [data-yavibe-ambient-backdrop] {
+  --ymv-ambient-ground: #f6f5f7;
+  --ymv-ambient-upper: color-mix(in srgb, var(--ymv-ambient-glow) calc(19% * var(--ymv-ambient-strength)), transparent);
+  --ymv-ambient-lower: color-mix(in srgb, var(--ymv-ambient-glow2) calc(14% * var(--ymv-ambient-strength)), transparent);
+  --ymv-ambient-side: color-mix(in srgb, var(--ymv-ambient-base) calc(8% * var(--ymv-ambient-strength)), transparent);
+}
+
+.yavibe-ambient-pulse {
+  display: none;
+  position: absolute;
+  inset: 15% 0 0;
+  opacity: 0;
+  background: radial-gradient(ellipse 53% 70% at 50% 86%, var(--ymv-ambient-lower), transparent 93%);
+}
+
+[data-yavibe-ambient-reactive] > .yavibe-ambient-pulse {
+  display: block;
+  will-change: opacity;
+}
+
+.ym-light-theme [data-yavibe-wave-layout] [data-test-id="VIBE_META"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 90% 90% at 50% 40%, rgb(19 16 24 / 88%) 35%, rgb(19 16 24 / 6%) 100%);
+}
+
+[data-yavibe-ambient-layout],
+[data-yavibe-wave-atmosphere] {
+  --ym-layout-background-color: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+html[data-ymm-immersive~="app"] [data-yavibe-ambient-layout]:not([data-yavibe-wave-atmosphere]) {
+  background-color: color-mix(in srgb, var(--ym-mod-album-1, transparent) 17%, transparent) !important;
+}
+
+[data-yavibe-wave-atmosphere] {
+  --ym-layout-border: none !important;
+  --ym-layout-border-radius: 0 !important;
+  isolation: isolate;
+}
+
+[data-yavibe-ambient-layout] :where([class*="averageColorBackground__"]) {
+  opacity: .31;
+}
+
+[data-yavibe-ambient-global] :is(.yavibe-ui-panel, [data-yavibe-wave-wheel]) {
+  --yavibe-surface: rgb(21 19 25 / var(--yavibe-ambient-panel-opacity, .82));
+}
+
+[data-yavibe-ambient-global] .yavibe-glass-panel {
+  background-color: rgb(23 20 24 / var(--yavibe-ambient-glass-alpha, .08));
+}
+
+[data-yavibe-ambient-global]:is(.ym-light-theme, .ym-light-theme *) .yavibe-glass-panel {
+  background-color: rgb(255 255 255 / var(--yavibe-ambient-glass-alpha, .08));
+}
+
+[data-yavibe-ambient-global] .ymm-backdrop[data-yavibe-ambient-stats] {
+  background:
+    radial-gradient(ellipse 66% 76% at 48% 0%, var(--ymv-ambient-upper), transparent 93%),
+    radial-gradient(ellipse 67% 72% at 67% 93%, var(--ymv-ambient-lower), transparent 93%),
+    #111016;
+}
+
+[data-yavibe-ambient-layout] [data-test-id="STICKY_HEADER"][class*="SearchPage_"] {
+  background-color: rgb(18 15 21 / 30%) !important;
+}
+
+.ym-light-theme [data-yavibe-ambient-layout] [data-test-id="STICKY_HEADER"][class*="SearchPage_"] {
+  background-color: rgb(255 254 255 / 54%) !important;
+}
+
+[data-yavibe-ambient-global] :is(.yavibe-ui-panel, .yavibe-select-menu, .ymt-island, [data-yavibe-wave-wheel], [class*="TrackModal_root__"]) > .yavibe-glass-tint-layer {
+  z-index: -1;
+  opacity: calc(.22 * var(--yavibe-ambient-tint-strength, 1));
+  mask-image: linear-gradient(#000 4%, rgb(0 0 0 / 28%) 100%);
+}
+
+[data-yavibe-ambient-global] :is(.yavibe-select-menu, [class*="TrackModal_root__"]) {
+  isolation: isolate;
+}
+
+[data-yavibe-ambient-global] [class*="TrackModal_root__"] {
+  background-color: rgb(21 19 25 / var(--yavibe-ambient-panel-opacity, .82));
+}
+
+[data-yavibe-ambient-global]:is(.ym-light-theme, .ym-light-theme *) [class*="TrackModal_root__"] {
+  background-color: rgb(253 251 254 / var(--yavibe-ambient-panel-opacity, .82));
+}
+
+[data-yavibe-ambient-global] .yavibe-glass-active-indicator > .yavibe-glass-tint-layer {
+  opacity: calc(.16 * var(--yavibe-ambient-tint-strength, 1));
+}
+
+[data-yavibe-ambient-global] :is(.yavibe-glass-panel, .yavibe-glass-tooltip, .yavibe-wave-vibes) > .yavibe-glass-tint-layer {
+  opacity: calc(.095 * var(--yavibe-ambient-tint-strength, 1));
+}
+
+[data-yavibe-ambient-global] section:is([data-test-id="PLAYERBAR_DESKTOP"], [data-test-id="PLAYERBAR_MOBILE"]):not([data-yavibe-playerbar]) {
+  isolation: isolate;
+  background-color: rgb(21 18 23 / 46%) !important;
+}
+
+[data-yavibe-ambient-global]:is(.ym-light-theme, .ym-light-theme *) section:is([data-test-id="PLAYERBAR_DESKTOP"], [data-test-id="PLAYERBAR_MOBILE"]):not([data-yavibe-playerbar]) {
+  background-color: rgb(255 253 255 / 57%) !important;
+}
+
+/* This native progress bar uses light controls in both themes. */
+[data-yavibe-ambient-global]:is(.ym-light-theme, .ym-light-theme *) section[data-test-id="PLAYERBAR_DESKTOP"][class*="PlayerBarDesktopWithBackgroundProgressBar_root__"]:not([data-yavibe-playerbar]) {
+  background-color: rgb(24 20 26 / 83%) !important;
+}
+
+html:is([data-ymm-immersive~="bar"], [data-yavibe-accent-playerbar]) body[data-yavibe-ambient-global] section[data-test-id="PLAYERBAR_DESKTOP"][class]:not([data-yavibe-playerbar]) {
+  background-color: color-mix(in srgb, var(--player-average-color-background) 84%, transparent) !important;
+}
+
+[data-yavibe-ambient-global] section:is([data-test-id="PLAYERBAR_DESKTOP"], [data-test-id="PLAYERBAR_MOBILE"]):not([data-yavibe-playerbar]) > .yavibe-glass-tint-layer {
+  z-index: -1;
+  opacity: calc(.17 * var(--yavibe-ambient-tint-strength, 1));
+  mask-image: linear-gradient(#000, rgb(0 0 0 / 46%));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-yavibe-ambient-reactive] > .yavibe-ambient-pulse { display: none; }
+}
+
+@media (forced-colors: active) {
+  [data-yavibe-ambient-backdrop], .ym-light-theme [data-yavibe-wave-layout] [data-test-id="VIBE_META"]::before {
+    display: none;
+  }
+}

@@ -1,0 +1,227 @@
+@property --yavibe-glass-tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d3d5db;
+}
+
+.yavibe-glass-theme {
+  --yavibe-glass-tint: color-mix(in srgb, #d3d5db 76%, #eae8ef);
+  --glass-ink: #fffafc;
+  --glass-muted: #e5e0e5;
+  --glass-focus: color-mix(in srgb, var(--yavibe-glass-tint) 62%, white);
+  --glass-glint: rgb(255 255 255 / 27%);
+  --glass-edge: rgb(255 255 255 / 10%);
+  --glass-reflection: color-mix(in srgb, var(--yavibe-glass-tint) 20%, transparent);
+  --glass-fill: color-mix(in srgb, var(--yavibe-glass-tint) 13%, rgb(18 14 21 / 10%));
+  --glass-panel-fill: color-mix(in srgb, var(--yavibe-glass-tint) 4%, rgb(18 14 21 / 22%));
+  --glass-tooltip-fill: color-mix(in srgb, var(--yavibe-glass-tint) 11%, rgb(17 13 19 / 82%));
+  --glass-interaction-fill: color-mix(in srgb, var(--yavibe-glass-tint) 10%, transparent);
+  --glass-depth: rgb(6 4 9 / 24%);
+  --glass-text-shadow: 0 1px 3px rgb(0 0 0 / 42%);
+  --glass-blur: 4px;
+  --glass-saturate: 1.14;
+  --glass-settle: var(--yavibe-motion-settle);
+  --glass-ease-out: var(--yavibe-motion-out);
+}
+
+:where(html:not([data-yavibe-wave]).ym-light-theme, html:not([data-yavibe-wave]) .ym-light-theme) .yavibe-glass-theme {
+  --glass-ink: #231d27;
+  --glass-muted: #3c3742;
+  --glass-focus: color-mix(in srgb, var(--yavibe-glass-tint) 40%, #302436);
+  --glass-glint: rgb(255 255 255 / 73%);
+  --glass-edge: rgb(64 42 73 / 16%);
+  --glass-reflection: color-mix(in srgb, var(--yavibe-glass-tint) 28%, transparent);
+  --glass-fill: color-mix(in srgb, var(--yavibe-glass-tint) 20%, rgb(255 255 255 / 44%));
+  --glass-panel-fill: color-mix(in srgb, var(--yavibe-glass-tint) 9%, rgb(255 255 255 / 38%));
+  --glass-tooltip-fill: color-mix(in srgb, var(--yavibe-glass-tint) 16%, rgb(255 255 255 / 86%));
+  --glass-interaction-fill: color-mix(in srgb, var(--glass-ink) 8%, transparent);
+  --glass-depth: rgb(47 31 51 / 15%);
+  --glass-text-shadow: 0 1px 3px rgb(255 255 255 / 40%);
+}
+
+.yavibe-glass-navigation,
+.yavibe-glass-panel {
+  position: relative;
+  isolation: isolate;
+}
+
+.yavibe-glass-tint-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  opacity: .095;
+  pointer-events: none;
+}
+
+.yavibe-glass-active-indicator > .yavibe-glass-tint-layer {
+  z-index: 0;
+  opacity: .16;
+}
+
+.yavibe-glass-panel > .yavibe-glass-tint-layer,
+.yavibe-glass-tooltip > .yavibe-glass-tint-layer {
+  z-index: -1;
+}
+
+.yavibe-glass-tooltip {
+  isolation: isolate;
+}
+
+.yavibe-glass-definitions {
+  position: absolute;
+  pointer-events: none;
+}
+
+.yavibe-glass-button {
+  transition:
+    background-color var(--yavibe-ui-fast) var(--glass-ease-out),
+    color var(--yavibe-ui-fast) var(--glass-ease-out);
+}
+
+.yavibe-glass-button:focus-visible {
+  outline: 2px solid var(--glass-focus);
+  outline-offset: -2px;
+}
+
+.yavibe-glass-panel {
+  background-color: var(--glass-panel-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-edge), 0 5px 16px -10px var(--glass-depth);
+}
+
+.yavibe-glass-panel::before,
+.yavibe-glass-active-indicator::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at var(--glass-pointer-x, 30%) var(--glass-pointer-y, 0%), var(--glass-reflection), transparent 68%);
+  opacity: 0;
+  transition: opacity var(--yavibe-ui-fast) var(--glass-ease-out);
+}
+
+.yavibe-glass-panel::before {
+  z-index: -1;
+}
+
+.yavibe-glass-panel[data-glass-hover]::before {
+  opacity: .46;
+}
+
+.yavibe-glass-active-indicator {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  scale: .975;
+  transition: opacity var(--yavibe-ui-fast) var(--glass-ease-out);
+}
+
+.yavibe-glass-active-indicator[data-visible] {
+  opacity: 1;
+  scale: 1;
+}
+
+html[data-ymm-anim] .yavibe-glass-active-indicator[data-pressed]::before {
+  scale: .983 .972;
+}
+
+.yavibe-glass-active-indicator::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transition: scale var(--yavibe-ui-fast) var(--glass-settle);
+  background:
+    radial-gradient(ellipse 75% 135% at 20% 0%, var(--glass-reflection), transparent 67%),
+    linear-gradient(168deg, rgb(255 255 255 / 5%), transparent 48%, var(--glass-depth)),
+    var(--glass-fill);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow:
+    inset 0 1px 1px var(--glass-glint),
+    inset 0 -1px 1px var(--glass-edge),
+    inset 0 0 0 1px var(--glass-edge),
+    0 4px 12px -5px var(--glass-depth);
+}
+
+@supports (backdrop-filter: url("#yavibe-glass-refraction")) {
+  .yavibe-glass-active-indicator:not([data-yavibe-lens-moving])::before {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) url("#yavibe-glass-refraction");
+  }
+}
+
+.yavibe-glass-active-indicator[data-glass-hover]::after {
+  opacity: .73;
+}
+
+.yavibe-glass-tooltip {
+  position: fixed;
+  z-index: 99978;
+  padding: 6px 10px 7px;
+  border-radius: 10px;
+  background: var(--glass-tooltip-fill);
+  backdrop-filter: blur(9px) saturate(var(--glass-saturate));
+  box-shadow: inset 0 1px 1px var(--glass-glint), inset 0 0 0 1px var(--glass-edge), 0 4px 16px var(--glass-depth);
+  color: var(--glass-ink);
+  font-size: 12px;
+  font-weight: 580;
+  line-height: 1.25;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-4px, -50%) scale(.97);
+  transform-origin: left center;
+  transition: transform var(--yavibe-ui-fast) var(--glass-settle),
+    opacity var(--yavibe-ui-fast) var(--glass-ease-out), visibility var(--yavibe-ui-fast);
+}
+
+.yavibe-glass-tooltip[data-visible] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, -50%) scale(1);
+}
+
+.yavibe-glass-tooltip[data-side="top"] {
+  transform: translate(0, calc(-100% + 4px)) scale(.97);
+  transform-origin: center bottom;
+}
+
+.yavibe-glass-tooltip[data-side="top"][data-visible] {
+  transform: translate(0, -100%) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.yavibe-glass-theme, .yavibe-glass-active-indicator, .yavibe-glass-tooltip, .yavibe-glass-button, .yavibe-glass-panel)::before,
+  :is(.yavibe-glass-theme, .yavibe-glass-active-indicator, .yavibe-glass-tooltip, .yavibe-glass-button, .yavibe-glass-panel)::after,
+  :is(.yavibe-glass-theme, .yavibe-glass-active-indicator, .yavibe-glass-tooltip, .yavibe-glass-button, .yavibe-glass-panel) {
+    transition: none;
+  }
+
+  .yavibe-glass-button:active,
+  .yavibe-glass-active-indicator[data-pressed] {
+    scale: 1;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .yavibe-glass-theme {
+    --glass-muted: var(--glass-ink);
+    --glass-glint: currentColor;
+  }
+}
+
+@media (forced-colors: active) {
+  .yavibe-glass-tint-layer {
+    display: none;
+  }
+
+  .yavibe-glass-active-indicator::before {
+    border: 2px solid Highlight;
+    backdrop-filter: none;
+  }
+}

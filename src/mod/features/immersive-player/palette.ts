@@ -25,6 +25,7 @@ const BINS = 24;
 const CACHE_LIMIT = 50;
 
 const cache = new Map<string, Palette>();
+const inFlight = new Map<string, Promise<Palette | null>>();
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -86,11 +87,11 @@ function hueDistance(a: number, b: number) {
 }
 
 function neutralPalette(): Palette {
-  const gray: Hsl = { h: 230, s: 0.05, l: 0.3 };
+  const gray: Hsl = { h: 0, s: 0, l: 0.3 };
   return { dominant: gray, vibrant: gray, secondary: gray, peak: hslToRgb(gray), grayscale: true };
 }
 
-function analyse(data: Uint8ClampedArray): Palette {
+export function analyseCoverPixels(data: Uint8ClampedArray): Palette {
   const bins: Bin[] = Array.from({ length: BINS }, () => ({ n: 0, r: 0, g: 0, b: 0 }));
   const pixels: Array<{ y: number; r: number; g: number; b: number }> = [];
 
@@ -113,8 +114,9 @@ function analyse(data: Uint8ClampedArray): Palette {
     sumB += b;
     pixels.push({ y: 0.2126 * r + 0.7152 * g + 0.0722 * b, r, g, b });
 
-    const { h, s, l } = rgbToHsl({ r, g, b });
-    if (s < 0.18 || l < 0.12 || l > 0.9) continue;
+    const { h, s } = rgbToHsl({ r, g, b });
+    // Учитываем глубокие и пастельные цвета, отсекая небольшой разброс каналов у серых пикселей.
+    if (s < 0.12 || Math.max(r, g, b) - Math.min(r, g, b) < 18) continue;
 
     const bin = bins[Math.floor(h / (360 / BINS)) % BINS]!;
     bin.n++;
@@ -172,27 +174,32 @@ function analyse(data: Uint8ClampedArray): Palette {
     if (secondaryIndex === -1 || vibrantScore(i) > vibrantScore(secondaryIndex)) secondaryIndex = i;
   }
 
-  const secondary = colors[secondaryIndex] ?? { ...vibrant, h: (vibrant.h + 30) % 360 };
+  const secondary = colors[secondaryIndex] ?? vibrant;
 
   return { dominant, vibrant, secondary, peak, grayscale: false };
 }
 
 /** Палитра по ссылке на обложку. Результат кэшируется по key, при ошибке вернёт null */
-export async function extractPalette(url: string, key: string): Promise<Palette | null> {
+export function extractPalette(url: string, key: string): Promise<Palette | null> {
   const cached = cache.get(key);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
+  const pending = inFlight.get(key);
+  if (pending) return pending;
 
-  try {
-    const palette = analyse(await readPixels(url));
-
-    cache.set(key, palette);
-    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-
-    return palette;
-  } catch (error) {
-    console.warn("[immersive-player] не удалось получить палитру обложки", error);
-    return null;
-  }
+  const request = readPixels(url)
+    .then((pixels) => {
+      const palette = analyseCoverPixels(pixels);
+      cache.set(key, palette);
+      if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+      return palette;
+    })
+    .catch((error) => {
+      console.warn("[immersive-player] не удалось получить палитру обложки", error);
+      return null;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
 }
 
 /** Запасной вариант: оттенок и насыщенность, которые приложение само посчитало для панели плеера */

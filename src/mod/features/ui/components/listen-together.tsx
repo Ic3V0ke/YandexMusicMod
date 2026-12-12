@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import {
   Check,
@@ -21,6 +21,7 @@ import { SwitchRow } from "@ui/components/ui/switch-row";
 import { Input } from "@ui/components/ui/input";
 import { Button } from "@ui/components/ui/button";
 import type { FriendView, NetworkStatus } from "~/mod/features/listen-together/types";
+import { useGlassActiveLens } from "../glass/use-active-lens";
 
 const NETWORK_LABELS: Record<NetworkStatus, string> = {
   starting: "Запуск соединения",
@@ -39,6 +40,8 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
   const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState<"main" | "friends">("main");
   const [page, setPage] = useState(1);
+  const tabList = useGlassActiveLens(tab);
+  const tabId = useId();
 
   useEffect(() => {
     if (state.ready) setName(state.profile.name);
@@ -80,25 +83,40 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="ymt-panel">
-      <div className="ymt-panel-head">
+      <header className="ymt-panel-head yavibe-section-head">
         <span className="ymt-panel-icon">
           <UsersRound />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="ymt-panel-title">Слушать вместе</div>
+          <div className="ymt-panel-title yavibe-section-title">Слушать вместе</div>
           <div className="ymt-panel-subtitle">Друзья и синхронное прослушивание</div>
         </div>
-        <button type="button" className="ymt-panel-close" aria-label="Закрыть" onClick={onClose}>
+        <button type="button" className="ymt-panel-close yavibe-control" aria-label="Закрыть" onClick={onClose}>
           <X />
         </button>
-      </div>
+      </header>
 
-      <div className="ymt-panel-tabs" role="tablist" aria-label="Разделы совместного прослушивания">
+      <div
+        ref={tabList}
+        className="ymt-panel-tabs yavibe-segmented"
+        role="tablist"
+        aria-label="Разделы совместного прослушивания"
+        onKeyDown={(event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const next = event.key === "Home" ? "main" : event.key === "End" ? "friends" : tab === "main" ? "friends" : "main";
+          setTab(next);
+          event.currentTarget.querySelector<HTMLButtonElement>(`[data-ymt-tab="${next}"]`)?.focus();
+        }}
+      >
         <button
           type="button"
           role="tab"
+          id={`${tabId}-main`}
+          aria-controls={`${tabId}-panel`}
           aria-selected={tab === "main"}
-          data-active={tab === "main"}
+          data-ymt-tab="main"
+          tabIndex={tab === "main" ? 0 : -1}
           onClick={() => setTab("main")}
         >
           Настройки
@@ -106,8 +124,11 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           role="tab"
+          id={`${tabId}-friends`}
+          aria-controls={`${tabId}-panel`}
           aria-selected={tab === "friends"}
-          data-active={tab === "friends"}
+          data-ymt-tab="friends"
+          tabIndex={tab === "friends" ? 0 : -1}
           onClick={() => setTab("friends")}
         >
           Друзья
@@ -116,7 +137,7 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
       </div>
 
       {tab === "main" ? (
-        <div className="ymt-panel-body">
+        <div key="main" className="ymt-panel-body" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-main`}>
           <SwitchRow
             id="listen-together-enabled"
             label="Совместное прослушивание"
@@ -147,9 +168,9 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          <div className="ymt-code-field">
+          <div className="ymt-code-field yavibe-card">
             <div>Твой код для добавления</div>
-            <button type="button" onClick={() => void copyCode()} title={state.profile.code}>
+            <button type="button" onClick={() => void copyCode()} title={state.profile.code} aria-label="Скопировать код приглашения">
               <span className="ymt-panel-code">{state.profile.code || "Создаём код…"}</span>
               <Copy />
             </button>
@@ -204,6 +225,7 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
               />
               <Button
                 variant="outline"
+                className="yavibe-control"
                 disabled={adding || !code.trim() || !state.settings.enabled}
                 onClick={() => void addFriend()}
               >
@@ -214,7 +236,7 @@ export function ListenTogether({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       ) : (
-        <div className="ymt-panel-body ymt-friends-body">
+        <div key="friends" className="ymt-panel-body ymt-friends-body" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-friends`}>
           {contacts.length === 0 ? (
             <div className="ymt-friends-empty">
               <UsersRound />
@@ -319,7 +341,7 @@ function FriendRow({ friend, children }: { friend: FriendView; children: React.R
           ? "Онлайн"
           : "Офлайн";
   return (
-    <div className="ymt-friend-row">
+    <div className="ymt-friend-row yavibe-list-item">
       <span
         className={`ymt-friend-dot ${friend.online ? "is-online" : ""}`}
         title={friend.online ? "Онлайн" : "Офлайн"}

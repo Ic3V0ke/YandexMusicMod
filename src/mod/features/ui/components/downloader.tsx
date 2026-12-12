@@ -646,11 +646,11 @@ export function Downloader() {
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={handleSelectFolder} disabled={isDownloading}>
+          <Button variant="outline" className="yavibe-control" onClick={handleSelectFolder} disabled={isDownloading}>
             <Folder />
             Выбрать папку
           </Button>
-          <Button variant="outline" onClick={handleOpenFolder} disabled={!downloadFolderPath}>
+          <Button variant="outline" className="yavibe-control" onClick={handleOpenFolder} disabled={!downloadFolderPath}>
             <FolderOpen />
             Открыть папку
           </Button>
@@ -659,7 +659,7 @@ export function Downloader() {
         <Button
           variant="default"
           size="lg"
-          className="w-full"
+          className="ymd-download-action w-full"
           disabled={
             !isDownloading &&
             (!getTrackMetaQuery.isSuccess || !getTrackMetaQuery.data?.id) &&

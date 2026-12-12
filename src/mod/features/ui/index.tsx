@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "./index.css";
+import "./glass/surfaces.css";
+import "./favorites.css";
 import App from "./App.tsx";
 
 Sentry.init({

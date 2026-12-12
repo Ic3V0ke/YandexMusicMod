@@ -1,5 +1,6 @@
 import { pickBest, titleVariants, type Candidate, type MatchInfo } from "../match";
 import { parseLrc } from "../lrc";
+import type { RequestContext } from "../requests";
 import { checkStatus, http } from "./http";
 import { lyricLinesToLrc, type SourceResult } from "./types";
 import { decodeKrc, krcToLrc } from "./word-formats";
@@ -11,7 +12,7 @@ function plainLrc(raw: string): string {
   return lyricLinesToLrc(lines);
 }
 
-export async function lookupKugou(info: MatchInfo): Promise<SourceResult | null> {
+export async function lookupKugou(info: MatchInfo, context?: RequestContext): Promise<SourceResult | null> {
   const [title = info.title] = titleVariants(info);
   const artist = info.artists[0] ?? "";
   const query = `${artist} ${title}`.trim();
@@ -30,7 +31,7 @@ export async function lookupKugou(info: MatchInfo): Promise<SourceResult | null>
     })}`,
     headers: HEADERS,
     timeoutMs: 4500,
-  });
+  }, context);
   if (!checkStatus(search, "Kugou")) return null;
   const items = (Array.isArray(search.data?.data?.info) ? search.data.data.info : []).flatMap((item: any) => [
     item,
@@ -61,7 +62,7 @@ export async function lookupKugou(info: MatchInfo): Promise<SourceResult | null>
     })}`,
     headers: HEADERS,
     timeoutMs: 4500,
-  });
+  }, context);
   if (!checkStatus(candidatesResponse, "Kugou")) return null;
   const candidate = pickBest<Candidate & { item: any }>(
     info,
@@ -86,7 +87,7 @@ export async function lookupKugou(info: MatchInfo): Promise<SourceResult | null>
       })}`,
       headers: HEADERS,
       timeoutMs: 4500,
-    });
+    }, context);
     if (!checkStatus(response, "Kugou")) return null;
     return response.data;
   };

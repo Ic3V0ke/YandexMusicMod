@@ -4,6 +4,7 @@ const path = require("path");
 const process = require("process");
 const sanitize = require("sanitize-filename");
 const axios = require("axios");
+require("./playback-trace-store.cjs").install(electron);
 
 // ffmpeg-static (либа которая бандлит бинарники ffmpeg)
 const pathToFfmpeg = require("ffmpeg-static").replaceAll("app.asar", "app.asar.unpacked");

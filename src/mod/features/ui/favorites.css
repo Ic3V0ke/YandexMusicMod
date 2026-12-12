@@ -1,0 +1,4 @@
+/* The window's palette provides the backdrop behind the original artwork. */
+[data-yavibe-likes-page] [class*="PlaylistPage_averageColorBackground__"] {
+  background: none;
+}

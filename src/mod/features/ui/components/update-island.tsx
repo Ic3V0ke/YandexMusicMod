@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, Download, Rocket, X } from "lucide-react";
 import { updatesService } from "~/mod/features/updates";
 import { useUpdates } from "@ui/hooks/use-updates";
+import { MotionPresence } from "../glass/motion-presence";
 
 export function UpdateIsland() {
   const state = useUpdates();
@@ -11,10 +12,12 @@ export function UpdateIsland() {
 
   useEffect(() => setExpanded(false), [release?.tag]);
 
-  if (state.status === "idle" || state.status === "checking") return null;
+  if (state.status === "idle" || state.status === "checking") {
+    return createPortal(<MotionPresence>{null}</MotionPresence>, document.body);
+  }
 
   return createPortal(
-    <div
+    <MotionPresence><div
       className="ymt-island-root ymu-island-root"
       role={state.status === "error" ? "alert" : "dialog"}
       aria-label="Обновление мода"
@@ -50,7 +53,7 @@ export function UpdateIsland() {
               Что нового
               <ChevronDown className={expanded ? "rotate-180" : undefined} />
             </button>
-            {expanded && <pre className="ymu-island-changelog">{release.body}</pre>}
+            <MotionPresence>{expanded ? <pre className="ymu-island-changelog">{release.body}</pre> : null}</MotionPresence>
 
             <div className="ymt-island-actions">
               <button
@@ -100,7 +103,7 @@ export function UpdateIsland() {
               </span>
               <div className="ymt-island-copy">
                 <div className="ymt-island-eyebrow">Обновление не получилось</div>
-                <p className="ymt-island-text">{state.error || "GitHub временно недоступен"}</p>
+                <p className="ymt-island-text">{state.error || "Не удалось проверить обновления. Попробуй ещё раз."}</p>
               </div>
             </div>
             <div className="ymt-island-actions">
@@ -122,7 +125,7 @@ export function UpdateIsland() {
           </div>
         )}
       </div>
-    </div>,
+    </div></MotionPresence>,
     document.body,
   );
 }

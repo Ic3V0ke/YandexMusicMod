@@ -44,6 +44,7 @@ export type SessionTrack = {
 export type SessionPlaybackState = {
   sessionId: string;
   revision: number;
+  rate?: number;
   host: TogetherProfile;
   members: TogetherProfile[];
   track: SessionTrack | null;
@@ -57,6 +58,8 @@ export type SessionConnectionStatus = "connecting" | "active" | "reconnecting";
 
 export type SessionView = {
   role: SessionRole;
+  rate: number;
+  legacyRate: boolean;
   status: SessionConnectionStatus;
   sessionId: string;
   host: TogetherProfile;
@@ -114,7 +117,7 @@ export type WireMessage =
   | ClockPingMessage
   | ClockPongMessage
   | { v: 1; type: "session-invite"; invite: SessionInvite }
-  | { v: 1; type: "session-join"; sessionId: string }
+  | { v: 1; type: "session-join"; supportsRate?: boolean; sessionId: string }
   | { v: 1; type: "session-decline"; sessionId: string }
   | { v: 1; type: "session-state"; state: SessionPlaybackState }
   | { v: 1; type: "session-command"; sessionId: string; commandId: string; command: SessionCommand }

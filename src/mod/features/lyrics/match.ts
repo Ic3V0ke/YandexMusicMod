@@ -6,6 +6,7 @@ export type MatchInfo = {
   artists: string[];
   album: string;
   durationSec: number;
+  language?: string;
 };
 
 export type Candidate = {
@@ -28,7 +29,11 @@ const VARIANT_KEYWORDS: Array<[string, RegExp]> = [
   ["live", /\blive\b|концерт|вживую/],
   ["acoustic", /acoustic|акустик/],
   ["instrumental", /instrumental|инструментал|караоке|karaoke/],
-  ["speed", /sped up|speed up|slowed|nightcore|reverb/],
+  ["slowed", /\bslow(?:ed| motion)\b|замедлен/],
+  ["speed-up", /\bsped up\b|\bspeed up\b|\bnightcore\b|ускорен/],
+  ["reverb", /\breverb\b|реверб/],
+  ["radio-edit", /\bradio edit\b|радиоверсия/],
+  ["demo", /\bdemo\b|демоверсия/],
   ["cover", /\bcover\b|кавер|tribute/],
 ];
 
@@ -81,7 +86,7 @@ export function titleVariants(info: MatchInfo): string[] {
   const beforeDash = clean.split(/\s+[-–—/]\s+/)[0] ?? clean;
 
   const unique: string[] = [];
-  for (const variant of [clean, full, beforeDash]) {
+  for (const variant of [full, clean, beforeDash]) {
     const trimmed = variant.trim();
     if (trimmed && !unique.includes(trimmed)) unique.push(trimmed);
   }
@@ -93,6 +98,15 @@ function variantFlags(text: string): Set<string> {
   const flags = new Set<string>();
   for (const [name, pattern] of VARIANT_KEYWORDS) if (pattern.test(normalized)) flags.add(name);
   return flags;
+}
+
+function editionNotes(info: MatchInfo): string[] {
+  const titleNotes = [...info.title.matchAll(/\(([^)]+)\)|\[([^\]]+)\]/g)].map((match) => match[1] ?? match[2]!);
+  const suffix = info.title.split(/\s+[-–—]\s+/).slice(1);
+  return [info.version, ...titleNotes, ...suffix].map(normalize).filter((part) => {
+    if (!variantFlags(part).size) return false;
+    return tokens(part).length > 1 && !/^(?:speed up|sped up|radio edit|slow motion)$/.test(part);
+  });
 }
 
 function similarity(a: string, b: string): number {
@@ -129,7 +143,8 @@ function artistScore(info: MatchInfo, candidate: Candidate): number {
     const latin = transliterate(normalized);
 
     if (normalized === candidateArtist || latin === candidateLatin) return 1;
-    if (candidateArtist.includes(normalized) || candidateLatin.includes(latin)) best = Math.max(best, 0.85);
+    if ((" " + candidateArtist + " ").includes(" " + normalized + " ") ||
+        (" " + candidateLatin + " ").includes(" " + latin + " ")) best = Math.max(best, 0.85);
     else best = Math.max(best, jaccard(normalized, candidateArtist), jaccard(latin, candidateLatin));
   }
   return best;
@@ -151,16 +166,16 @@ export function scoreCandidate(info: MatchInfo, candidate: Candidate): number | 
   const artist = artistScore(info, candidate);
   const duration = durationScore(info, candidate);
 
-  if (title < 0.6 || artist < 0.4 || duration < 0) return null;
+  if (title < 0.66 || artist < 0.52 || duration < 0) return null;
 
   let score = title * 0.45 + artist * 0.3 + duration * 0.2;
-  if (candidate.syncedLyrics) score += 0.1;
   if (info.album && candidate.albumName && normalize(info.album) === normalize(candidate.albumName)) score += 0.05;
 
   const wanted = variantFlags(`${info.title} ${info.version}`);
   const found = variantFlags(`${candidate.trackName} ${candidate.albumName ?? ""}`);
-  for (const flag of wanted) if (!found.has(flag)) score -= 0.1;
-  for (const flag of found) if (!wanted.has(flag)) score -= 0.3;
+  if ([...wanted].some((flag) => !found.has(flag)) || [...found].some((flag) => !wanted.has(flag))) return null;
+  const edition = " " + normalize(`${candidate.trackName} ${candidate.albumName ?? ""}`) + " ";
+  if (editionNotes(info).some((part) => !edition.includes(" " + part + " "))) return null;
 
   return score;
 }
@@ -179,7 +194,8 @@ export function pickBest<T extends Candidate>(info: MatchInfo, candidates: T[]):
     const exact = diff <= 2 && artistScore(info, candidate) >= 0.6;
     if (score < 0.65 && !(exact && score >= 0.5)) continue;
 
-    if (score > bestScore + 1e-6 || (Math.abs(score - bestScore) <= 1e-6 && diff < bestDiff)) {
+    if (score > bestScore + 1e-6 || (Math.abs(score - bestScore) <= 1e-6 &&
+      (diff < bestDiff || (diff === bestDiff && !!candidate.syncedLyrics && !best?.syncedLyrics)))) {
       best = candidate;
       bestScore = score;
       bestDiff = diff;

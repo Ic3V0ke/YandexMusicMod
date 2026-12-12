@@ -76,7 +76,7 @@ export function startTrackChange() {
     // Пустое название — реклама или пустая очередь, анимировать нечего
     if (previous === null || key.endsWith("|") || !canAnimate()) return;
 
-    playBar(observed);
+    if (!observed.closest("[data-yavibe-playerbar]")) playBar(observed);
     playFullscreen();
   }
 

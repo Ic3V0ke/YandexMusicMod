@@ -45,6 +45,14 @@ export class TogetherService {
   };
   private initialized = false;
 
+  private localRate = 1;
+
+  setTimeRate(rate: number) {
+    if (this.localRate === rate) return;
+    this.localRate = rate;
+    this.playback?.rateChanged();
+  }
+
   readonly getSnapshot = (): TogetherSnapshot => this.snapshot;
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -74,6 +82,7 @@ export class TogetherService {
 
     const bridge: SessionBridge = {
       getProfile: () => this.profile,
+      getRate: () => this.localRate,
       getSettings: () => this.settings,
       getOnlineFriends: () => this.records.filter((item) => item.relation === "friend" && this.online.has(item.code)),
       isFriend: (code) => this.records.some((item) => item.code === code && item.relation === "friend"),

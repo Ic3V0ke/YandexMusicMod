@@ -3,21 +3,9 @@
 import { musixmatchApi } from "~/mod/features/ui/external-apis/musixmatch";
 import type { AllMetaResponse } from "~/mod/features/ui/external-apis/musixmatch/models";
 import { scoreCandidate, type MatchInfo } from "../match";
-import { timingWeight } from "../words";
+import type { RequestContext } from "../requests";
 import { checkStatus, http } from "./http";
 import { wordLinesToLrc, type SourceResult, type TimedWord, type TimedWordLine } from "./types";
-
-function splitChunk(text: string, start: number, end: number): TimedWord[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const weights = words.map(timingWeight);
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  let cursor = start;
-  return words.map((word, index) => {
-    const wordStart = cursor;
-    cursor += ((end - start) * weights[index]!) / total;
-    return { word, start: wordStart, end: cursor };
-  });
-}
 
 /** Richsync хранит секунды в ts/te и смещения токенов o относительно начала строки */
 export function richsyncToLrc(body: unknown): string | null {
@@ -39,34 +27,27 @@ export function richsyncToLrc(body: unknown): string | null {
   for (let lineIndex = 0; lineIndex < source.length; lineIndex++) {
     const line = source[lineIndex]!;
     const lineStart = Number(line.ts) * 1000;
-    const nextLineStart = Number(source[lineIndex + 1]?.ts) * 1000;
     const declaredEnd = Number(line.te) * 1000;
     const chunks = line.l.map((chunk: any) => ({
       text: String(chunk?.c ?? ""),
-      start: lineStart + (Number.isFinite(Number(chunk?.o)) ? Number(chunk.o) : 0) * 1000,
+      start: lineStart + Number(chunk?.o) * 1000,
     }));
     const words: TimedWord[] = [];
 
-    for (let index = 0; index < chunks.length; index++) {
-      const chunk = chunks[index]!;
-      if (!chunk.text.trim()) continue;
-      const nextStart = chunks[index + 1]?.start ?? Infinity;
-      const fallbackEnd = [nextStart, declaredEnd, nextLineStart].find(
-        (end) => Number.isFinite(end) && end > chunk.start,
-      );
-      const end = fallbackEnd ?? chunk.start + 250;
-      words.push(...splitChunk(chunk.text, chunk.start, end));
+    for (const chunk of chunks) {
+      if (!chunk.text.trim() || !Number.isFinite(chunk.start)) continue;
+      words.push({ word: chunk.text, start: chunk.start });
     }
 
     if (!words.length) continue;
-    const end = Math.max(words.at(-1)!.end, Number.isFinite(declaredEnd) ? declaredEnd : 0);
+    const end = Math.max(words.at(-1)!.start, Number.isFinite(declaredEnd) ? declaredEnd : 0);
     lines.push({ start: lineStart, end, words });
   }
 
   return lines.length >= 2 ? wordLinesToLrc(lines) : null;
 }
 
-export async function lookupMusixmatch(info: MatchInfo): Promise<SourceResult | null> {
+export async function lookupMusixmatch(info: MatchInfo, context?: RequestContext): Promise<SourceResult | null> {
   const config = await musixmatchApi.getAllMetaRequest(
     info.title,
     info.artists[0] ?? "",
@@ -79,7 +60,7 @@ export async function lookupMusixmatch(info: MatchInfo): Promise<SourceResult | 
     method: "GET",
     headers: config.value.headers as Record<string, string>,
     timeoutMs: 5500,
-  });
+  }, context);
   if (!checkStatus(response, "Musixmatch")) return null;
   if (response.data?.message?.header?.status_code !== 200) return null;
 
@@ -90,6 +71,7 @@ export async function lookupMusixmatch(info: MatchInfo): Promise<SourceResult | 
     title: String(track.track_name ?? ""),
     artist: String(track.artist_name ?? ""),
     duration: Number(track.track_length) || 0,
+    album: typeof track.album_name === "string" ? track.album_name : undefined,
   };
   const score = scoreCandidate(info, {
     trackName: matched.title,

@@ -55,6 +55,7 @@ export function trackInfoFromMeta(meta: any): TrackInfo {
     coverUri: String(meta?.coverUri ?? firstAlbum?.coverUri ?? ""),
     averageColor: typeof averageColor === "string" ? averageColor : "",
     isMusic: !/podcast|audiobook|book|episode/i.test(String(meta?.type ?? "music")),
+    ...(typeof meta?.language === "string" ? { language: meta.language } : {}),
   };
 }
 
@@ -65,6 +66,16 @@ export function readSonataMeta(): any | null {
   } catch {
     return null;
   }
+}
+
+export function readNextLyricsTrack(): TrackInfo | null {
+  const queue = getSonata()?.state?.queueState;
+  if (queue?.repeat?.value === "one") return null;
+  const pair = queue?.nextEntity?.value;
+  const meta = pair?.entity?.data?.meta;
+  if (!meta?.id || !meta.title || pair.entity.isAvailable === false || meta.smartPreviewParams) return null;
+  const track = trackInfoFromMeta(meta);
+  return track.isMusic && track.artists.length > 0 && track.durationSec > 0 ? track : null;
 }
 
 function metaToResult(meta: any): TrackReadResult {

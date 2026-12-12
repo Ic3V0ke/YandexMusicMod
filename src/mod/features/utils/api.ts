@@ -470,21 +470,18 @@ export function isPaywallLyrics(text: string | null | undefined): boolean {
   return /подписк\S*\s+(на\s+)?плюс|plus subscription|subscribe to plus/i.test(joined);
 }
 
-async function fetchText(url: string): Promise<string | null> {
+async function fetchText(url: string, signal?: AbortSignal): Promise<string | null> {
+  const timeout = signal ? 5000 : 15000;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(url, { signal: controller.signal });
-      if (response.ok) return await response.text();
-    } finally {
-      clearTimeout(timer);
-    }
+    const deadline = AbortSignal.timeout(timeout);
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+    if (response.ok) return await response.text();
   } catch {}
 
   // Запасной путь через main процесс
+  signal?.throwIfAborted();
   try {
-    const response = await window.yandexMusicMod.axios({ url, method: "GET", responseType: "text", timeout: 15000 } as any);
+    const response = await window.yandexMusicMod.axios({ url, method: "GET", responseType: "text", timeout } as any);
     if (response.status === 200 && typeof response.data === "string") return response.data;
   } catch {}
 
@@ -495,7 +492,7 @@ async function fetchText(url: string): Promise<string | null> {
  * Текст песни из самой Яндекс Музыки (тот же запрос, что делает приложение для кнопки "Текст").
  * Сначала синхронизированный (LRC), затем обычный. null, если текста нет или он недоступен
  */
-export async function getYandexLyrics(track: any): Promise<YandexLyrics | null> {
+export async function getYandexLyrics(track: any, signal?: AbortSignal): Promise<YandexLyrics | null> {
   const trackId = String(track?.id ?? "").split(":")[0];
   if (!trackId) return null;
 
@@ -505,13 +502,15 @@ export async function getYandexLyrics(track: any): Promise<YandexLyrics | null> 
   if (!info || info.hasAvailableTextLyrics) formats.push("TEXT");
 
   for (const format of formats) {
+    signal?.throwIfAborted();
     try {
       const timeStamp = Math.floor(Date.now() / 1000);
       const sign = await hmacSha256Base64(SECRET_KEY, `${trackId}${timeStamp}`);
       const response = await yandexMusicClient.get(`/tracks/${trackId}/lyrics`, {
         params: { format, timeStamp, sign },
         headers: freshHeaders(),
-        timeout: 15000,
+        timeout: signal ? 5000 : 15000,
+        ...(signal ? { signal } : {}),
       });
       if (response.status !== 200) continue;
 
@@ -520,7 +519,7 @@ export async function getYandexLyrics(track: any): Promise<YandexLyrics | null> 
       if (typeof downloadUrl !== "string" || !downloadUrl) continue;
 
       const sourceUrl = `${downloadUrl.split("#")[0]}#ymmod-native-source`;
-      const text = (await fetchText(sourceUrl))?.replace(/^\ufeff/, "").trim();
+      const text = (await fetchText(sourceUrl, signal))?.replace(/^\ufeff/, "").trim();
       if (!text) continue;
       // \u0417\u0430\u0433\u043b\u0443\u0448\u043a\u0430 \u0432\u043c\u0435\u0441\u0442\u043e \u0442\u0435\u043a\u0441\u0442\u0430: \u0431\u0435\u0437 \u041f\u043b\u044e\u0441\u0430 \u043e\u043d\u0430 \u043f\u0440\u0438\u0445\u043e\u0434\u0438\u0442 \u0434\u043b\u044f \u043b\u044e\u0431\u043e\u0433\u043e \u0444\u043e\u0440\u043c\u0430\u0442\u0430, \u0434\u0430\u043b\u044c\u0448\u0435 \u0441\u043f\u0440\u0430\u0448\u0438\u0432\u0430\u0442\u044c \u0431\u0435\u0441\u0441\u043c\u044b\u0441\u043b\u0435\u043d\u043d\u043e
       if (isPaywallLyrics(text)) return null;
@@ -528,6 +527,7 @@ export async function getYandexLyrics(track: any): Promise<YandexLyrics | null> 
       const synced = format === "LRC" && /\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/.test(text);
       return { text, synced };
     } catch (error) {
+      signal?.throwIfAborted();
       console.warn("[downloader] не удалось получить текст из Яндекса", format, error);
     }
   }

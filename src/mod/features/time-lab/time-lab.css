@@ -1,0 +1,76 @@
+.yal-panel.ytl-panel { width: min(390px, calc(100vw - 24px)); }
+
+.ytl-scroll { padding-bottom: 14px; }
+
+.ytl-speed {
+  display: grid;
+  justify-items: center;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--yal-hairline);
+  border-radius: 17px;
+  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--yal-accent) 15%, transparent), transparent 70%),
+    color-mix(in srgb, var(--yavibe-fill) 55%, transparent);
+}
+
+.ytl-dial { display: grid; width: 125px; align-items: end; justify-items: center; }
+.ytl-dial > * { grid-area: 1 / 1; }
+.ytl-dial svg { width: 100%; color: var(--yal-accent); overflow: visible; }
+.ytl-dial path { stroke: currentColor; stroke-width: 1.4px; opacity: .46; }
+.ytl-dial .ytl-dial-arc { opacity: .25; }
+.ytl-dial .ytl-dial-needle { opacity: 1; stroke-width: 2.4px; stroke-linecap: round; }
+.ytl-dial span { align-self: center; margin-top: 15px; font-size: 30px; font-weight: 680; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+.ytl-speed h3 { margin: -4px 0 6px; color: var(--yal-accent); font-size: 11px; font-weight: 700; letter-spacing: .065em; }
+
+.ytl-speed-controls { display: flex; width: 100%; align-items: center; gap: 5px; }
+.ytl-range.yal-band { display: grid; flex: 1; gap: 3px; background: transparent; padding: 3px 4px; }
+.ytl-range input:disabled { opacity: .45; cursor: default; }
+.ytl-range output { flex-shrink: 0; }
+.ytl-room { margin: 8px 0 0; color: var(--yavibe-secondary); font-size: 11px; line-height: 1.35; }
+
+.ytl-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-block-start: 10px; }
+.ytl-presets button, .ytl-panel .yal-secondary {
+  display: flex;
+  min-width: 0;
+  min-height: 33px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--yal-hairline);
+  border-radius: 9px;
+  background: var(--yavibe-fill);
+  color: var(--yavibe-ink);
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 650;
+  text-align: start;
+  transition: background-color var(--yavibe-ui-fast), border-color var(--yavibe-ui-fast);
+}
+.ytl-presets button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ytl-presets button small { color: var(--yavibe-secondary); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ytl-panel button:disabled { opacity: .45; cursor: default; }
+.ytl-panel :is(.ytl-presets button, .yal-secondary, .yal-icon):hover:not(:disabled) { background: var(--yavibe-hover); }
+.ytl-presets button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--yal-accent) 48%, transparent); color: var(--yal-accent); }
+.ytl-presets button[aria-pressed="true"] small { color: inherit; }
+.ytl-panel .yal-secondary { justify-content: flex-start; font-size: 11px; }
+.ytl-panel .yal-secondary svg { width: 13px; height: 13px; }
+.ytl-panel button[aria-expanded="true"] > svg { rotate: 180deg; }
+.ytl-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-block-start: 8px; }
+.ytl-advanced { display: grid; gap: 7px; padding: 8px 2px 2px; }
+.ytl-advanced > .yal-secondary { justify-self: start; }
+.ytl-reverb { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.ytl-save { display: flex; gap: 4px; align-items: center; }
+.ytl-save input {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--yal-hairline);
+  border-radius: 9px;
+  background: var(--yavibe-fill);
+  color: inherit;
+  font-size: 12px;
+}
+
+@media (max-width: 360px) {
+  .ytl-reverb { grid-template-columns: 1fr; }
+}

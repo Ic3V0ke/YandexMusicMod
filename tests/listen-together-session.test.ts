@@ -69,9 +69,10 @@ mock.module("~/mod/features/lyrics/playback", () => ({
 
 const { TogetherPlayback } = await import("../src/mod/features/listen-together/session");
 
-function makePlayback() {
+function makePlayback(getRate = () => 1) {
   const friends: FriendRecord[] = [{ ...friendProfile, relation: "friend", addedAt: Date.now() }];
   const bridge = {
+    getRate,
     getProfile: () => hostProfile,
     getSettings: () => ({ enabled: true, sharing: true, profanity: false }),
     getOnlineFriends: () => friends,
@@ -176,4 +177,21 @@ describe("listen together listener", () => {
     playback.joinFriend(friendProfile.code);
     expect(sent.filter((packet) => packet.message.type === "session-join")).toHaveLength(1);
   });
+});
+
+test("tempo changes immediately, falls back for legacy peers and restores on leave", () => {
+  let rate = 1.4;
+  const room = makePlayback(() => rate) as any;
+  room.tick();
+  const sessionId = room.session.sessionId;
+  const join = { v: 1, type: "session-join", sessionId };
+  room.handleMessage(friendProfile.code, { ...join, supportsRate: true });
+  expect(room.session.rate).toBe(1.4);
+  rate = .85;
+  room.rateChanged();
+  expect(sent.at(-1)?.message).toMatchObject({ type: "session-state", state: { rate } });
+  room.handleMessage(friendProfile.code, join);
+  expect(room.session.rate).toBe(1);
+  room.handleMessage(friendProfile.code, { v: 1, type: "session-leave", sessionId });
+  expect(room.session.rate).toBe(.85);
 });

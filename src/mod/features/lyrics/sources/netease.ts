@@ -2,6 +2,7 @@
 // пословная разметка (yrc). Ответ содержит служебные строки с авторами на китайском, их убираем.
 
 import { pickBest, titleVariants, type MatchInfo } from "../match";
+import type { RequestContext } from "../requests";
 import { checkStatus, http } from "./http";
 import { wordLinesToLrc, type SourceResult, type TimedWordLine } from "./types";
 
@@ -16,12 +17,12 @@ const PURE_MUSIC = /纯音乐|此歌曲为没有填词的纯音乐/;
 
 type NeteaseSong = { id: number; name: string; duration: number; artists?: Array<{ name?: string }>; album?: { name?: string } };
 
-async function search(query: string): Promise<NeteaseSong[]> {
+async function search(query: string, context?: RequestContext): Promise<NeteaseSong[]> {
   const response = await http({
     url: `https://music.163.com/api/search/get?s=${encodeURIComponent(query)}&type=1&limit=10&offset=0`,
     headers: HEADERS,
     timeoutMs: 4500,
-  });
+  }, context);
   if (!checkStatus(response, "NetEase")) return [];
   const songs = response.data?.result?.songs;
   return Array.isArray(songs) ? songs : [];
@@ -69,11 +70,11 @@ function cleanLrc(raw: string): string {
     .join("\n");
 }
 
-export async function lookupNetease(info: MatchInfo): Promise<SourceResult | null> {
+export async function lookupNetease(info: MatchInfo, context?: RequestContext): Promise<SourceResult | null> {
   const artist = info.artists[0] ?? "";
   const [title = info.title] = titleVariants(info);
 
-  const songs = await search(`${artist} ${title}`.trim());
+  const songs = await search(`${artist} ${title}`.trim(), context);
   const best = pickBest(
     info,
     songs.map((song) => ({
@@ -90,11 +91,11 @@ export async function lookupNetease(info: MatchInfo): Promise<SourceResult | nul
     url: `https://music.163.com/api/song/lyric?id=${best.song.id}&lv=1&kv=1&tv=-1&yv=1`,
     headers: HEADERS,
     timeoutMs: 4500,
-  });
+  }, context);
   if (!checkStatus(response, "NetEase")) return null;
 
   const data = response.data ?? {};
-  const matched = { title: best.trackName, artist: best.artistName, duration: best.duration };
+  const matched = { title: best.trackName, artist: best.artistName, duration: best.duration, album: best.albumName };
   const lrcRaw = typeof data.lrc?.lyric === "string" ? data.lrc.lyric : "";
   if (data.nolyric || PURE_MUSIC.test(lrcRaw)) return { source: "netease", instrumental: true, matched };
 

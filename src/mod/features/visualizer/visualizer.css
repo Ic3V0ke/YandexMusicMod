@@ -10,52 +10,12 @@
   transition: opacity 0.5s ease;
 }
 
-/* Фон заполняет общий контейнер, включая навигацию и заголовок окна. */
-body [class*="CommonLayout_root__"]:has(main[class*="Content_main__"] [class*="VibePage_root__"]) {
-  --ym-layout-background-color: transparent;
-  --ym-layout-border: none;
-  --ym-layout-border-radius: 0;
-  --ymv-ambient-color: var(--vibe-gradient-stop-0, #322344);
-  background:
-    radial-gradient(
-      ellipse 57% 62% at 80% 9%,
-      color-mix(in oklab, var(--ymv-ambient-color) 63%, transparent),
-      transparent 100%
-    ),
-    radial-gradient(
-      ellipse 65% 76% at 72% 85%,
-      color-mix(in oklab, var(--ymv-ambient-color) 38%, #1c122b),
-      transparent 96%
-    ),
-    radial-gradient(
-      ellipse 52% 76% at 27% 6%,
-      color-mix(in oklab, var(--ymv-ambient-color) 23%, #26172f),
-      transparent 90%
-    ),
-    #09070d;
-}
-
-/* Родная анимация шире своего контейнера. Маска затухает точно у его границ. */
+/* Маска следует за самим полотном во время смещения и масштабирования страницы. */
 [data-ymv-atmosphere] {
   --ymv-intensity: var(--ymv-native-intensity, 1);
-  mask-image:
-    linear-gradient(
-      90deg,
-      transparent var(--ymv-left-start),
-      #000 var(--ymv-left-end),
-      #000 var(--ymv-right-start),
-      transparent var(--ymv-right-end)
-    ),
-    linear-gradient(
-      180deg,
-      transparent var(--ymv-top-start),
-      #000 var(--ymv-top-end),
-      #000 var(--ymv-bottom-start),
-      transparent var(--ymv-bottom-end)
-    );
-  mask-composite: intersect;
-  filter: opacity(min(1, var(--ymv-intensity))) saturate(calc(0.4 + 0.6 * var(--ymv-intensity)))
-    brightness(calc(0.65 + 0.35 * var(--ymv-intensity)));
+  mask-image: radial-gradient(ellipse closest-side, #000 65%, rgb(0 0 0 / 82%) 78%, transparent);
+  filter: opacity(min(1, var(--ymv-intensity))) url("#ymv-cover-light")
+    saturate(calc(0.4 + 0.6 * var(--ymv-intensity))) brightness(calc(0.65 + 0.35 * var(--ymv-intensity)));
 }
 
 [class*="VibePage_meta__"] [data-ymv-atmosphere][class*="VibePage_vibeAnimation__"] {
@@ -94,6 +54,12 @@ body [class*="CommonLayout_root__"]:has(main[class*="Content_main__"] [class*="V
   syntax: "<number>";
   inherits: false;
   initial-value: 1;
+}
+
+@property --ymv-kick {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
 
 /* Бочка подталкивает кнопку изнутри, нажатие сжимает, смена плей/пауза отыгрывается пружиной */

@@ -1,3 +1,5 @@
+import { UpdateFailure } from "./errors";
+
 export const UPDATE_REPOSITORY = "Ic3V0ke/YandexMusicMod";
 export const RELEASES_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY}/releases/latest`;
 export const DOWNLOAD_URL_PREFIX = `https://github.com/${UPDATE_REPOSITORY}/releases/download/`;
@@ -79,13 +81,27 @@ export async function fetchLatestRelease(): Promise<ReleaseInfo> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(RELEASES_URL, {
-      headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
-      signal: controller.signal,
-    });
-    if (response.status !== 200) throw new Error(`GitHub ответил HTTP ${response.status}`);
-    const release = parseRelease(await response.json());
-    if (!release) throw new Error("В последнем релизе нет установщика мода");
+    let response: Response;
+    try {
+      response = await fetch(RELEASES_URL, {
+        headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw new UpdateFailure("timeout");
+      if (error instanceof TypeError) throw new UpdateFailure("network");
+      throw error;
+    }
+    if (response.status !== 200) throw new UpdateFailure("http", response.status);
+    let release: ReleaseInfo | null;
+    try {
+      release = parseRelease(await response.json());
+    } catch (error) {
+      if (controller.signal.aborted) throw new UpdateFailure("timeout");
+      if (error instanceof SyntaxError) throw new UpdateFailure("invalid-release");
+      throw error;
+    }
+    if (!release) throw new UpdateFailure("invalid-release");
     return release;
   } finally {
     clearTimeout(timer);

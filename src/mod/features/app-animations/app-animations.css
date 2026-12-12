@@ -1,115 +1,120 @@
-/*
- * Анимации интерфейса оригинального приложения.
- * Всё включается только атрибутом html[data-ymm-anim="soft|full"], который ставит app-animations.ts.
- * Анимируем только opacity, transform, scale и translate. Размеры и позиции не трогаем.
- */
-@media (prefers-reduced-motion: no-preference) {
-  html[data-ymm-anim] {
-    --ymm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-    --ymm-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-    /* множитель длительности: на уровне «Мягко» всё короче и спокойнее */
-    --ymm-k: 1;
-    --ymm-icon-rotate: -28deg;
-  }
+html {
+  --yavibe-motion-out: cubic-bezier(.22,1,.36,1);
+  --yavibe-motion-in: cubic-bezier(.45,0,.8,.42);
+  --yavibe-motion-settle: linear(0,.34 15%,.72 38%,.96 64%,1.025 80%,1);
+  --yavibe-motion-time: 1;
+  --yavibe-motion-amount: 1;
+  --yavibe-motion-tempo: 1;
+  --yavibe-ui-time: calc(var(--yavibe-motion-time) * var(--yavibe-motion-tempo));
+  --yavibe-ui-fast: calc(145ms * var(--yavibe-ui-time));
+  --yavibe-ui-enter: calc(235ms * var(--yavibe-ui-time));
+  --yavibe-ui-exit: calc(160ms * var(--yavibe-ui-time));
+}
 
-  html[data-ymm-anim="soft"] {
-    --ymm-k: 0.7;
-    --ymm-icon-rotate: -10deg;
-  }
+html[data-ymm-anim="soft"] { --yavibe-motion-tempo: .82; }
+html:not([data-ymm-anim]) { --yavibe-ui-time: 0; }
 
-  /* Кнопка play/pause: иконка «выпрыгивает» при каждой смене состояния */
-  @keyframes ymm-icon-pop-a {
-    0% {
-      opacity: 0;
-      transform: scale(0.55) rotate(var(--ymm-icon-rotate));
-    }
-    60% {
-      opacity: 1;
-      transform: scale(1.12) rotate(4deg);
-    }
-    100% {
-      opacity: 1;
-      transform: none;
-    }
-  }
+:where([data-yavibe-press-host]) { position: relative; }
 
-  /* Копия с другим именем: если React не пересоздаёт svg, смена имени всё равно перезапустит анимацию */
-  @keyframes ymm-icon-pop-b {
-    0% {
-      opacity: 0;
-      transform: scale(0.55) rotate(var(--ymm-icon-rotate));
-    }
-    60% {
-      opacity: 1;
-      transform: scale(1.12) rotate(4deg);
-    }
-    100% {
-      opacity: 1;
-      transform: none;
-    }
-  }
+.yavibe-motion-press {
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(155deg, rgb(255 247 253 / 15%), rgb(255 247 253 / 3%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 13%);
+  scale: var(--yavibe-press-value, 1);
+  opacity: clamp(0, calc((1 - var(--yavibe-press-value, 1)) * 27), .78);
+}
 
-  html[data-ymm-anim]
-    :is(section[data-test-id="PLAYERBAR_DESKTOP"], div[data-test-id="FULLSCREEN_PLAYER_MODAL"])
-    button[data-test-id="PLAY_BUTTON"]
-    svg {
-    animation: ymm-icon-pop-a calc(0.38s * var(--ymm-k)) var(--ymm-spring) backwards;
-  }
+html[data-ymm-anim] [data-yavibe-wave-play] > .yavibe-wave-play-lens {
+  scale: var(--yavibe-press-value, 1);
+}
 
-  html[data-ymm-anim]
-    :is(section[data-test-id="PLAYERBAR_DESKTOP"], div[data-test-id="FULLSCREEN_PLAYER_MODAL"])
-    button[data-test-id="PAUSE_BUTTON"]
-    svg {
-    animation: ymm-icon-pop-b calc(0.38s * var(--ymm-k)) var(--ymm-spring) backwards;
-  }
+@keyframes yavibe-play-shape-a {
+  from { opacity: .62; scale: .92; }
+  to { opacity: 1; scale: 1; }
+}
 
-  /* Панель плеера плавно перекрашивается при смене трека */
-  html[data-ymm-anim] section[data-test-id="PLAYERBAR_DESKTOP"] {
-    transition: background-color calc(0.7s * var(--ymm-k)) ease;
-  }
+@keyframes yavibe-play-shape-b {
+  from { opacity: .62; scale: .92; }
+  to { opacity: 1; scale: 1; }
+}
 
-  /* Сердечко лайка в плеере (только «Эффектно») */
-  @keyframes ymm-heart {
-    0% {
-      transform: scale(0.6);
-    }
-    50% {
-      transform: scale(1.3);
-    }
-    100% {
-      transform: scale(1);
-    }
-  }
+@keyframes yavibe-reaction {
+  0%, 100% { scale: 1; }
+  45% { scale: 1.115; }
+}
 
-  html[data-ymm-anim="full"]
-    :is(section[data-test-id="PLAYERBAR_DESKTOP"], div[data-test-id="FULLSCREEN_PLAYER_MODAL"])
-    button[data-test-id="LIKE_BUTTON"]
-    svg {
-    animation: ymm-heart calc(0.4s * var(--ymm-k)) var(--ymm-spring) backwards;
-  }
+html[data-ymm-anim] :is(section[data-test-id="PLAYERBAR_DESKTOP"]:not([data-yavibe-playerbar]), [data-test-id*="FULLSCREEN_PLAYER_MODAL"])
+  button[data-test-id="PLAY_BUTTON"] svg {
+  animation: yavibe-play-shape-a var(--yavibe-ui-fast) var(--yavibe-motion-out) backwards;
+}
 
-  /* Карточки альбомов, плейлистов и треков слегка вырастают при наведении (только «Эффектно»).
-     Используем отдельное свойство scale, чтобы не затирать transform самого приложения. */
-  html[data-ymm-anim="full"]
-    :is(
-      [class*="AlbumCard_coverBlock__"],
-      [class*="PlaylistCard_coverBlock__"],
-      [class*="TrackCard_coverBlock__"]
-    ) {
-    transition: scale 0.28s var(--ymm-ease-out);
-  }
+html[data-ymm-anim] :is(section[data-test-id="PLAYERBAR_DESKTOP"]:not([data-yavibe-playerbar]), [data-test-id*="FULLSCREEN_PLAYER_MODAL"])
+  button[data-test-id="PAUSE_BUTTON"] svg {
+  animation: yavibe-play-shape-b var(--yavibe-ui-fast) var(--yavibe-motion-out) backwards;
+}
 
-  html[data-ymm-anim="full"]
-    :is(
-      [class*="AlbumCard_coverBlock__"],
-      [class*="PlaylistCard_coverBlock__"],
-      [class*="TrackCard_coverBlock__"]
-    ):hover {
-    scale: 1.03;
-  }
+html[data-ymm-anim] :is([data-yavibe-playerbar], [data-yavibe-wave-layout], [data-test-id*="FULLSCREEN_PLAYER_MODAL"])
+  button:is([data-test-id="LIKE_BUTTON"], [data-test-id="DISLIKE_BUTTON"])[aria-pressed="true"] svg {
+  animation: yavibe-reaction var(--yavibe-ui-enter) var(--yavibe-motion-out);
+}
 
-  /* Строки треков: фон наведения появляется плавно */
-  html[data-ymm-anim="full"] [class*="CommonTrack_root__"] {
-    transition: background-color 0.18s ease;
-  }
+html[data-ymm-anim] [class*="CommonTrack_root__"] { transition: background-color var(--yavibe-ui-fast) var(--yavibe-motion-out); }
+
+html[data-ymm-anim] main:not([data-yavibe-catalog]) :is([class*="AlbumCard_coverBlock__"], [class*="PlaylistCard_coverBlock__"], [class*="TrackCard_coverBlock__"]) {
+  transition: scale var(--yavibe-ui-enter) var(--yavibe-motion-settle);
+}
+
+html[data-ymm-anim] main:not([data-yavibe-catalog]) :is([class*="AlbumCard_coverBlock__"], [class*="PlaylistCard_coverBlock__"], [class*="TrackCard_coverBlock__"]):hover {
+  scale: calc(1 + .026 * var(--yavibe-motion-amount));
+}
+
+html[data-yavibe-motion] :is(.ymd-sheet, .ymt-popover, .yavibe-select-menu)[data-state="closed"] {
+  pointer-events: none;
+}
+
+html[data-ymm-anim] :is(.yavibe-select-menu, [data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+  animation: yavibe-surface-enter var(--yavibe-ui-enter) var(--yavibe-motion-settle) both;
+}
+
+html[data-ymm-anim] :is(.yavibe-select-menu, [data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="closed"] {
+  animation: yavibe-surface-exit var(--yavibe-ui-exit) var(--yavibe-motion-in) both;
+  pointer-events: none;
+}
+
+html[data-ymm-anim] :is([data-slot="sheet-overlay"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"]) {
+  animation-duration: var(--yavibe-ui-exit);
+  animation-timing-function: var(--yavibe-motion-out);
+}
+
+html:not([data-ymm-anim]) :is(
+  .yavibe-ui-panel[data-state], .yavibe-select-menu[data-state], [data-slot="sheet-overlay"], [data-slot="dialog-overlay"],
+  [data-slot="dialog-content"], [data-slot="alert-dialog-overlay"], [data-slot="alert-dialog-content"],
+  .ymd-card-body, .ymd-card-body *, .ymm-stats-root *, .ymt-popover *, .ymt-island *, .ymt-island,
+  [data-yavibe-wave-layout] [class*="VibePage_playerBlock__"], [data-sonner-toast]
+) {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}
+
+html:not([data-ymm-anim]) [data-yavibe-wave-layout] [data-yavibe-wave-control]::after,
+html:not([data-ymm-anim]) [data-yavibe-playerbar] [data-yavibe-player-timeline]::after {
+  transition-duration: 0s !important;
+}
+
+.yavibe-dismissed-surface {
+  position: fixed;
+  z-index: 99973;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  color: #fff7fb;
+  font-size: 12px;
+}
+
+html[data-ymm-anim] [data-sonner-toast] {
+  transition-duration: var(--yavibe-ui-enter) !important;
+  transition-timing-function: var(--yavibe-motion-out);
 }

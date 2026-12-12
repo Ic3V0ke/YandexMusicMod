@@ -12,6 +12,8 @@ export type WordTiming = {
   /** Подпевка в скобках: "(Что?)" */
   adlib: boolean;
   syllables: number;
+  spaceBefore?: boolean | undefined;
+  endFromSource?: boolean | undefined;
 };
 
 export type TimedLine = {
@@ -29,10 +31,6 @@ const COMMA_PAUSE = 0.6;
 // Последнее слово строки обычно тянется: добавляем ему веса, в слогах
 const LAST_WORD_HOLD = 0.5;
 const MIN_WORD_MS = 110;
-// Голос вступает в среднем через 150 мс после метки строки
-const LEAD_IN_MS = 150;
-// Какую часть времени до следующей строки занимает пение
-const SUNG_SHARE = 1;
 // Строка не растягивается дольше, чем во столько раз медленнее обычного темпа
 const MAX_STRETCH = 2.4;
 const LAST_LINE_MS = 6000;
@@ -106,13 +104,33 @@ export function timingWeight(word: string): number {
   return syllables;
 }
 
-type Token = { text: string; adlib: boolean; pauseAfter: number };
+type Token = { text: string; adlib: boolean; pauseAfter: number; spaceBefore?: boolean };
+
+let wordSegmenter: Intl.Segmenter | null | undefined;
+
+function wordParts(text: string): Array<{text: string; spaceBefore?: boolean}> {
+  const ordinary = () => text.split(/\s+/).filter(Boolean).map(text => ({text}));
+  // Whitespace is not a word boundary in these scripts.
+  if (!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(text)) return ordinary();
+  if (wordSegmenter === undefined) {
+    wordSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null;
+  }
+  if (!wordSegmenter) return ordinary();
+  let spaceBefore = false;
+  const parts: Array<{text: string; spaceBefore: boolean}> = [];
+  for (const {segment} of wordSegmenter.segment(text)) {
+    if (!segment.trim()) { spaceBefore = true; continue; }
+    parts.push({text:segment,spaceBefore}); spaceBefore = false;
+  }
+  return parts;
+}
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let depth = 0;
 
-  for (const raw of text.split(/\s+/)) {
+  let prefix = "";
+  for (const { text: raw, spaceBefore } of wordParts(text)) {
     if (!raw) continue;
     const opens = (raw.match(/[([]/g) ?? []).length;
     const closes = (raw.match(/[)\]]/g) ?? []).length;
@@ -123,13 +141,17 @@ function tokenize(text: string): Token[] {
     if (!normalizeWord(raw)) {
       const previous = tokens[tokens.length - 1];
       if (previous) {
-        previous.text += " " + raw;
+        previous.text += (spaceBefore === false ? "" : " ") + raw;
         previous.pauseAfter = Math.max(previous.pauseAfter, COMMA_PAUSE);
         continue;
       }
+      prefix += raw + (spaceBefore === false ? "" : " ");
+      continue;
     }
 
-    tokens.push({ text: raw, adlib, pauseAfter: /[,;:…]$|[-–—]$|\.{2,}$/.test(raw) ? COMMA_PAUSE : 0 });
+    const pauseAfter = /[…!?]$|[-–—]$|\.{2,}$/.test(raw) ? 1 : /[,;:]$/.test(raw) ? COMMA_PAUSE : 0;
+    tokens.push({ text: prefix + raw, adlib, pauseAfter, spaceBefore });
+    prefix = "";
   }
 
   return tokens;
@@ -149,55 +171,56 @@ function exactTiming(line: LyricLine, lineEnd: number): TimedLine | null {
       end,
       adlib: /^[([]/.test(item.text),
       syllables: Math.max(1, countSyllables(item.text)),
+      spaceBefore: item.spaceBefore,
+      endFromSource: item.end !== undefined && item.end > item.t,
     };
   });
 
   return { words, exact: true };
 }
 
-type LineEstimate = { timed: TimedLine; span: number; totalWeight: number };
+type LineEstimate = { timed: TimedLine; span: number; totalWeight: number; available: number };
 
 function estimateLine(line: LyricLine, nextStart: number | null, tempoHint?: number): LineEstimate {
-  const available = Math.min(MAX_LINE_MS, Math.max(400, (nextStart ?? line.t + LAST_LINE_MS) - line.t));
+  const available = Math.min(MAX_LINE_MS, Math.max(1, (nextStart ?? line.t + LAST_LINE_MS) - line.t));
   const lineEnd = line.t + available;
 
   const exact = exactTiming(line, lineEnd);
-  if (exact) return { timed: exact, span: 0, totalWeight: 0 };
+  if (exact) return { timed: exact, span: 0, totalWeight: 0, available };
 
   const tokens = tokenize(line.text);
-  if (tokens.length === 0) return { timed: { words: [], exact: false }, span: 0, totalWeight: 0 };
+  if (tokens.length === 0) return { timed: { words: [], exact: false }, span: 0, totalWeight: 0, available };
 
   const syllables = tokens.map((token) => Math.max(1, countSyllables(token.text)));
   const weights = tokens.map(
-    (token, index) => timingWeight(token.text) + (index === tokens.length - 1 ? LAST_WORD_HOLD : 0),
+    (token, index) => {
+      const extraLetters = Math.max(0, normalizeWord(token.text).length / Math.max(1, syllables[index]!) - 3);
+      return timingWeight(token.text) + Math.min(.25, extraLetters * .055) +
+        (index === tokens.length - 1 ? LAST_WORD_HOLD : 0);
+    },
   );
   // Последняя пауза не нужна: после строки и так тишина до следующей
   const pauses = tokens.map((token, index) => (index < tokens.length - 1 ? token.pauseAfter : 0));
   const totalWeight = weights.reduce((a, b) => a + b, 0) + pauses.reduce((a, b) => a + b, 0);
 
-  // Голос вступает чуть позже метки строки
-  const leadIn = Math.min(LEAD_IN_MS, available * 0.06);
-  const room = available - leadIn;
-
   const natural = totalWeight * SYLLABLE_MS;
-  const sung = room * SUNG_SHARE;
-  const preferred = tempoHint === undefined ? natural + (sung - natural) * 0.8 : totalWeight * tempoHint;
+  const preferred = tempoHint === undefined ? natural + (available - natural) * 0.8 : totalWeight * tempoHint;
   // Темп соседних строк сглаживает случайные провалы, но слова никогда не выходят на следующую строку
-  const span = Math.min(sung, natural * MAX_STRETCH, Math.max(Math.min(natural, sung), preferred));
+  const span = Math.min(available, natural * MAX_STRETCH, preferred);
   const unit = span / totalWeight;
 
   const words: WordTiming[] = [];
-  let cursor = line.t + leadIn;
+  let cursor = line.t;
   tokens.forEach((token, index) => {
     const duration = weights[index]! * unit;
     const start = cursor;
     // Минимальная длительность не должна накрывать начало следующего быстрого слова
     const end = Math.min(start + duration, start + Math.max(MIN_WORD_MS, duration * 0.94));
-    words.push({ text: token.text, start, end, adlib: token.adlib, syllables: syllables[index]! });
+    words.push({ text: token.text, start, end, adlib: token.adlib, syllables: syllables[index]!, spaceBefore: token.spaceBefore });
     cursor += duration + pauses[index]! * unit;
   });
 
-  return { timed: { words, exact: false }, span, totalWeight };
+  return { timed: { words, exact: false }, span, totalWeight, available };
 }
 
 /**
@@ -210,7 +233,10 @@ export function timeLine(line: LyricLine, nextStart: number | null): TimedLine {
 
 /** Раскладка всего текста: темп оценивается по соседним строкам внутри одной вокальной части */
 export function timeLines(lines: LyricLine[], durationMs: number): TimedLine[] {
-  const nextStarts = lines.map((line, index) => lines[index + 1]?.t ?? (durationMs > line.t ? durationMs : null));
+  const nextStarts = lines.map((line, index) => {
+    const next = lines[index + 1];
+    return next?.wordTimes?.[0]?.t ?? next?.t ?? (durationMs > line.t ? durationMs : null);
+  });
   const initial = lines.map((line, index) => estimateLine(line, nextStarts[index]!));
 
   return initial.map((estimate, index) => {
@@ -219,9 +245,11 @@ export function timeLines(lines: LyricLine[], durationMs: number): TimedLine[] {
     const observed: number[] = [];
     const add = (lineIndex: number) => {
       const item = initial[lineIndex]!;
-      if (!item.timed.exact && item.totalWeight > 0) observed.push(item.span / item.totalWeight);
+      if (!item.timed.exact && item.totalWeight > 0) {
+        const unit = item.available / item.totalWeight;
+        if (unit >= 65 && unit <= 395) observed.push(unit);
+      }
     };
-    add(index);
     for (const direction of [-1, 1]) {
       for (let step = 1; step <= LOCAL_TEMPO_RADIUS; step++) {
         const lineIndex = index + direction * step;
@@ -231,7 +259,12 @@ export function timeLines(lines: LyricLine[], durationMs: number): TimedLine[] {
     }
     observed.sort((a, b) => a - b);
     const middle = Math.floor(observed.length / 2);
-    const tempoHint = observed.length % 2 ? observed[middle]! : (observed[middle - 1]! + observed[middle]!) / 2;
-    return estimateLine(lines[index]!, nextStarts[index]!, tempoHint).timed;
+    const tempoHint = !observed.length ? undefined
+      : observed.length % 2 ? observed[middle]! : (observed[middle - 1]! + observed[middle]!) / 2;
+    const unit = estimate.available / estimate.totalWeight;
+    const predicted = tempoHint === undefined ? undefined : unit <= tempoHint * 1.4
+      ? tempoHint * .55 + unit * .45
+      : tempoHint;
+    return estimateLine(lines[index]!, nextStarts[index]!, predicted).timed;
   });
 }

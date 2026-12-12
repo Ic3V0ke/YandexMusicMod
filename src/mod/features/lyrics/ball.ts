@@ -1,3 +1,6 @@
+import { ballPhysics } from "./ball-physics";
+import { BallMotion, type BallPose } from "./ball-motion";
+
 // Мячик-попрыгунчик: скачет по словам строки ровно в моменты, когда их поют.
 // Положение мячика - чистая функция времени песни, поэтому перемотка и пауза не ломают траекторию.
 // Рисуется на своём холсте поверх текста: объёмный шар с бликом и полосами, которые проворачиваются
@@ -5,49 +8,23 @@
 
 export type BallWord = {
   el: HTMLElement;
-  /** Время начала и конца слова, мс */
+  /** Медиавремя приземления, мс */
   start: number;
-  end: number;
   loud: boolean;
-  long: boolean;
   /** Цвет сцены, если к слову есть картинка: мячик на нём окрашивается в этот цвет */
   glow: string | null;
 };
 
 type Rgb = [number, number, number];
 
-type Spot = { left: number; right: number; top: number; contact: number; width: number };
+export type BallSpot = { left: number; contact: number; width: number };
+export type BallViewport = { left: number; top: number; width: number; height: number };
 
-type Pose = {
-  /** Нижняя точка шара */
-  x: number;
-  y: number;
-  alpha: number;
-  /** Слово, на котором стоит мячик, или -1 в полёте */
-  ground: number;
-  /** Куда летит (для подсветки места посадки) и доля пройденного пути */
-  target: number;
-  progress: number;
-  /** Моменты удара и следующего прыжка, для сплющивания */
-  landAt: number;
-  takeoffAt: number;
-};
+type Pose = BallPose;
 
 type Spark = { x: number; y: number; vx: number; vy: number; age: number; life: number; r: number };
 type Ripple = { x: number; y: number; age: number; life: number; size: number };
 type TrailPoint = { x: number; y: number; at: number };
-
-// Визуальная длительность прыжка ограничена, чтобы соседние слова не чередовали долгий полёт и рывок
-const HOP_MIN_MS = 110;
-const HOP_MAX_MS = 260;
-const HOP_SHARE = 0.88;
-// Пауза в голосе длиннее этого: мячик упрыгивает и возвращается к следующему слову
-const LEAVE_SILENCE_MS = 1600;
-const ENTER_MS = 650;
-const EXIT_MS = 520;
-const REST_AFTER_MS = 260;
-// Касание: верх букв лежит примерно на этой доле высоты слова
-const CONTACT_K = 0.24;
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -79,6 +56,10 @@ function parseColor(value: string): Rgb {
     }
   }
   colorCache.set(value, rgb);
+  if (colorCache.size > 128) {
+    const oldest = colorCache.keys().next().value;
+    if (oldest !== undefined) colorCache.delete(oldest);
+  }
   return rgb;
 }
 
@@ -101,9 +82,6 @@ function greatCircle(axis: "z" | "x"): Vec[] {
   return points;
 }
 
-const BAND_A = greatCircle("z");
-const BAND_B = greatCircle("x");
-
 function normalize(v: Vec): Vec {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
@@ -115,9 +93,7 @@ const TILT_AXIS = normalize([1, 0.4, 0.2]);
 const TILT_ANGLE = 0.9;
 const SPIN_AXIS = normalize([0.25, 0.85, 0.45]);
 
-function rotate(v: Vec, k: Vec, angle: number): Vec {
-  const c = Math.cos(angle);
-  const s = Math.sin(angle);
+function rotate(v: Vec, k: Vec, c: number, s: number): Vec {
   const dot = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
   return [
     v[0] * c + (k[1] * v[2] - k[2] * v[1]) * s + k[0] * dot * (1 - c),
@@ -125,6 +101,11 @@ function rotate(v: Vec, k: Vec, angle: number): Vec {
     v[2] * c + (k[0] * v[1] - k[1] * v[0]) * s + k[2] * dot * (1 - c),
   ];
 }
+
+const tiltedBand = (axis: "z" | "x") => greatCircle(axis)
+  .map(point => rotate(point, TILT_AXIS, Math.cos(TILT_ANGLE), Math.sin(TILT_ANGLE)));
+const BAND_A = tiltedBand("z");
+const BAND_B = tiltedBand("x");
 
 /**
  * Слово пружинит под мячиком: проседает и сплющивается, отскакивает выше и затухает в несколько качаний.
@@ -158,8 +139,6 @@ export class WordBall {
   readonly canvas = document.createElement("canvas");
   private readonly ctx: CanvasRenderingContext2D;
   private dpr = 1;
-  private width = 0;
-  private height = 0;
 
   /** Сила эффекта: 0.7 спокойно, 1 обычно, 1.35 ярко */
   power = 1;
@@ -167,9 +146,16 @@ export class WordBall {
   private tint: Rgb = [235, 235, 245];
 
   private words: BallWord[] = [];
-  private spots: Array<Spot | null> = [];
-  private origin = { x: 0, y: 0 };
+  private spots: ReadonlyMap<HTMLElement, BallSpot | null> = new Map();
+  private viewportY = 0;
+  private lastScrollY: number | null = null;
+  private lastTimeMs: number | null = null;
+  private lastPlaying = false;
+  private lastViewport: BallViewport | null = null;
+  private forceDraw = true;
   private fontPx = 32;
+  private motion: BallMotion | null = null;
+  private motionPower = 1;
 
   private lastLanded: HTMLElement | null = null;
   private sparks: Spark[] = [];
@@ -177,6 +163,7 @@ export class WordBall {
   private trail: TrailPoint[] = [];
   private lastNow = 0;
   private lastPose: { x: number; y: number } | null = null;
+  private lastFrameWasResting = false;
   private dirty: [number, number, number, number] | null = null;
 
   constructor(private readonly onLand: (element: HTMLElement, loud: boolean) => void) {
@@ -193,10 +180,9 @@ export class WordBall {
       this.canvas.width = w;
       this.canvas.height = h;
       this.dirty = null;
+      this.forceDraw = true;
     }
     this.dpr = dpr;
-    this.width = width;
-    this.height = height;
   }
 
   setColor(color: string) {
@@ -204,6 +190,7 @@ export class WordBall {
     // Совсем светлый цвет (обложка не задала оттенок) - перламутровый шар с лёгким холодным отливом
     const light = (rgb[0] + rgb[1] + rgb[2]) / 3 > 236;
     this.base = light ? [226, 228, 255] : rgb;
+    this.forceDraw = true;
   }
 
   /** Сброс следа и вспышек (перемотка, новый текст) */
@@ -212,12 +199,20 @@ export class WordBall {
     this.sparks = [];
     this.ripples = [];
     this.lastPose = null;
+    this.lastFrameWasResting = false;
     this.lastLanded = null;
+    this.lastTimeMs = null;
+    this.lastScrollY = null;
+    this.lastNow = 0;
+    this.forceDraw = true;
   }
 
   clear() {
     this.reset();
     this.words = [];
+    this.motion = null;
+    this.spots = new Map();
+    this.lastViewport = null;
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.dirty = null;
@@ -231,53 +226,84 @@ export class WordBall {
     timeMs: number,
     words: BallWord[],
     fontPx: number,
-    clip: DOMRect,
-    origin: DOMRect,
+    clip: BallViewport,
+    spots: ReadonlyMap<HTMLElement, BallSpot | null>,
+    scrollY: number,
     playing: boolean,
     now: number,
   ) {
-    const dt = this.lastNow ? clamp(now - this.lastNow, 0, 100) : 16;
+    if (!playing && !this.lastPlaying && !this.forceDraw && timeMs === this.lastTimeMs &&
+        words === this.words && spots === this.spots && clip === this.lastViewport && scrollY === this.lastScrollY) return false;
+    const redraw = this.forceDraw || clip !== this.lastViewport || scrollY !== this.lastScrollY ||
+      words !== this.words || spots !== this.spots || this.fontPx !== fontPx || this.motionPower !== this.power;
+    const previousTime = this.lastTimeMs;
+    this.lastTimeMs = timeMs;
+    const dt = playing ? (this.lastPlaying && this.lastNow ? clamp(now - this.lastNow, 0, 100) : 0) : 0;
     this.lastNow = now;
+    this.lastPlaying = playing;
+    this.lastViewport = clip;
+    this.forceDraw = false;
+    if (!this.motion || this.words !== words || this.spots !== spots || this.fontPx !== fontPx || this.motionPower !== this.power) {
+      this.motion = new BallMotion(words.flatMap((word, i) => {
+        const spot = spots.get(word.el);
+        return spot ? [{ at: word.start, x: spot.left + spot.width / 2, y: spot.contact, width: spot.width, word: i }] : [];
+      }), fontPx, this.power);
+      this.motionPower = this.power;
+    }
     this.words = words;
-    this.spots = new Array(words.length).fill(null);
-    this.origin = { x: origin.left, y: origin.top };
+    this.spots = spots;
+    if (this.lastScrollY !== null && scrollY !== this.lastScrollY) {
+      const dy = this.lastScrollY - scrollY;
+      for (const effect of this.trail) effect.y += dy;
+      for (const effect of this.ripples) effect.y += dy;
+      for (const effect of this.sparks) effect.y += dy;
+      if (this.lastPose) this.lastPose.y += dy;
+    }
+    this.lastScrollY = scrollY;
+    this.viewportY = clip.top - scrollY;
     this.fontPx = fontPx;
-
-    const ctx = this.ctx;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.clearDirty();
 
     const pose = this.pose(timeMs);
     const r = fontPx * 0.24 * (this.power > 1.2 ? 1.08 : this.power < 0.8 ? 0.9 : 1);
 
-    // Удар о новое слово: вспышка, волна и пружина у слова
-    if (pose && pose.ground >= 0) {
-      const word = words[pose.ground]!;
-      if (word.el !== this.lastLanded) {
-        this.lastLanded = word.el;
-        if (playing && timeMs - word.start < 160) this.land(pose, word, r);
+    // Detect a timestamp crossing even when a fast word is already taking off on the next display frame.
+    const contact = this.motion.contactAt(timeMs);
+    const word = contact && words[contact.word];
+    if (word && contact && word.el !== this.lastLanded) {
+      this.lastLanded = word.el;
+      if (playing && previousTime !== null && previousTime < contact.at && timeMs - contact.at < 160) {
+        const impact = this.pose(contact.at);
+        if (impact) this.land(impact, word, r);
       }
     }
 
     // Цвет плавно переходит к цвету сцены слова и обратно
     const current = pose ? words[pose.ground >= 0 ? pose.ground : pose.target] : undefined;
     const goal = current?.glow ? mix(parseColor(current.glow), WHITE, 0.15) : this.base;
-    this.tint = mix(this.tint, goal, 1 - Math.exp(-dt / 140));
+    const tintSettled = this.tint.every((part, channel) => Math.round(part) === Math.round(goal[channel]!));
+    const resting = !!pose && pose.ground >= 0 && timeMs - pose.landAt >= 165 && pose.takeoffAt - timeMs > 95 &&
+      !this.sparks.length && !this.ripples.length && !this.trail.length && tintSettled;
+    if (resting && this.lastFrameWasResting && !redraw && this.lastPose?.x === pose.x && this.lastPose.y === pose.y) return false;
+    this.lastFrameWasResting = resting;
+    this.tint = playing ? mix(this.tint, goal, 1 - Math.exp(-dt / 140)) : goal;
 
     // Скачок положения (перемотка, смена строки целиком): след не тянем через весь экран
     if (pose && this.lastPose && Math.hypot(pose.x - this.lastPose.x, pose.y - this.lastPose.y) > fontPx * 3)
       this.trail = [];
     this.lastPose = pose ? { x: pose.x, y: pose.y } : null;
 
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.clearDirty();
     ctx.save();
     ctx.beginPath();
-    ctx.rect(clip.left - origin.left, clip.top - origin.top, clip.width, clip.height);
+    ctx.rect(clip.left, clip.top, clip.width, clip.height);
     ctx.clip();
 
     this.drawRipples(dt);
     if (pose) {
       this.drawContactLight(pose, r);
-      this.drawTrail(pose, r, now);
+      this.drawTrail(pose, r, timeMs, playing);
       this.drawBall(pose, r, timeMs);
     } else {
       this.trail = [];
@@ -285,135 +311,21 @@ export class WordBall {
     this.drawSparks(dt);
     ctx.restore();
 
-    return this.sparks.length > 0 || this.ripples.length > 0 || this.trail.length > 1;
+    return playing && (this.sparks.length > 0 || this.ripples.length > 0 || this.trail.length > 1);
   }
 
   // ---------- Траектория ----------
 
-  private spot(index: number): Spot | null {
-    const cached = this.spots[index];
-    if (cached) return cached;
+  private spot(index: number) {
     const word = this.words[index];
-    if (!word) return null;
-    const rect = word.el.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return null;
-    const left = rect.left - this.origin.x;
-    const top = rect.top - this.origin.y;
-    const spot = { left, right: left + rect.width, top, contact: top + rect.height * CONTACT_K, width: rect.width };
-    this.spots[index] = spot;
-    return spot;
-  }
-
-  /** Где мячик встаёт на слово и докуда докатывается, пока слово звучит */
-  private rollRange(index: number): [number, number] {
-    const spot = this.spot(index)!;
-    const word = this.words[index]!;
-    const center = (spot.left + spot.right) / 2;
-    if (word.long) return [spot.left + spot.width * 0.26, spot.left + spot.width * 0.74];
-    const roll = Math.min(spot.width * 0.12, this.fontPx * 0.18);
-    return [center - roll, center + roll];
+    const spot = word && this.spots.get(word.el);
+    return spot ? { ...spot, contact: spot.contact + this.viewportY } : null;
   }
 
   private pose(t: number): Pose | null {
-    const words = this.words;
-    const n = words.length;
-    if (n === 0) return null;
-    let i = -1;
-    while (i + 1 < n && words[i + 1]!.start <= t) i++;
-
-    if (i < 0) return this.enter(0, t);
-
-    const cur = words[i]!;
-    const next = words[i + 1];
-    if (!this.spot(i)) return next ? this.enter(i + 1, t) : null;
-    const [rollFrom, rollTo] = this.rollRange(i);
-    const contact = this.spot(i)!.contact;
-    const silence = next ? next.start - Math.max(cur.end, cur.start) : Infinity;
-
-    if (next && silence <= LEAVE_SILENCE_MS && this.spot(i + 1)) {
-      const gap = next.start - cur.start;
-      const hop = Math.min(gap, clamp(gap * HOP_SHARE, HOP_MIN_MS, HOP_MAX_MS));
-      const takeoff = next.start - hop;
-      if (t < takeoff) {
-        const rollEnd = cur.long ? Math.min(takeoff, cur.end) : takeoff;
-        const k = smooth(clamp((t - cur.start) / Math.max(1, rollEnd - cur.start), 0, 1));
-        return {
-          x: lerp(rollFrom, rollTo, k),
-          y: contact,
-          alpha: 1,
-          ground: i,
-          target: i + 1,
-          progress: 0,
-          landAt: cur.start,
-          takeoffAt: takeoff,
-        };
-      }
-      const [landX] = this.rollRange(i + 1);
-      const u = clamp((t - takeoff) / hop, 0, 1);
-      return this.arc(rollTo, contact, landX, this.spot(i + 1)!.contact, u, hop, i + 1);
-    }
-
-    // Долгая пауза или конец текста: мячик дослушивает слово, упрыгивает и возвращается к следующему
-    const rest = Math.max(cur.end, cur.start + 200) + REST_AFTER_MS;
-    if (t < rest) {
-      const k = smooth(clamp((t - cur.start) / Math.max(1, cur.end - cur.start), 0, 1));
-      return {
-        x: lerp(rollFrom, rollTo, k),
-        y: contact,
-        alpha: 1,
-        ground: i,
-        target: -1,
-        progress: 0,
-        landAt: cur.start,
-        takeoffAt: rest,
-      };
-    }
-    if (t < rest + EXIT_MS) {
-      const u = (t - rest) / EXIT_MS;
-      const pose = this.arc(rollTo, contact, rollTo + this.fontPx * 1.6, contact - this.fontPx * 0.5, u, EXIT_MS, -1);
-      pose.alpha = 1 - smooth(u);
-      return pose;
-    }
-    return next ? this.enter(i + 1, t) : null;
-  }
-
-  /** Падение сверху на слово, перед которым мячика не было */
-  private enter(index: number, t: number): Pose | null {
-    const word = this.words[index];
-    if (!word || !this.spot(index)) return null;
-    const left = word.start - t;
-    if (left > ENTER_MS || left < 0) return null;
-    const u = 1 - left / ENTER_MS;
-    const [landX] = this.rollRange(index);
-    const y = this.spot(index)!.contact;
-    const fs = this.fontPx;
-    const eased = smooth(u);
-    return {
-      x: lerp(landX - fs * 1.3, landX, eased),
-      y: lerp(y - fs * 2.8, y, u * u),
-      alpha: smooth(clamp(u * 2.5, 0, 1)),
-      ground: -1,
-      target: index,
-      progress: u,
-      landAt: 0,
-      takeoffAt: 0,
-    };
-  }
-
-  private arc(ax: number, ay: number, bx: number, by: number, u: number, hop: number, target: number): Pose {
-    const fs = this.fontPx;
-    const height = fs * clamp(0.45 + (hop / 1000) * 2 + (Math.abs(bx - ax) / fs) * 0.07, 0.5, 2.4) * this.power;
-    const eased = smooth(u);
-    return {
-      x: lerp(ax, bx, eased),
-      y: lerp(ay, by, eased) - height * 4 * u * (1 - u),
-      alpha: 1,
-      ground: -1,
-      target,
-      progress: u,
-      landAt: 0,
-      takeoffAt: 0,
-    };
+    const pose = this.motion?.sample(t);
+    if (pose) pose.y += this.viewportY;
+    return pose ?? null;
   }
 
   // ---------- Эффекты ----------
@@ -439,18 +351,6 @@ export class WordBall {
     this.onLand(word.el, word.loud);
   }
 
-  private squashAt(pose: Pose, t: number) {
-    if (pose.ground < 0) return 0;
-    const word = this.words[pose.ground]!;
-    const since = t - pose.landAt;
-    const amplitude = (word.loud ? 0.42 : 0.32) * clamp(this.power, 0.6, 1.25);
-    let squash = since >= 0 ? amplitude * Math.exp(-since / 70) * Math.cos((since / 1000) * Math.PI * 2 * 6.5) : 0;
-    // Перед прыжком мячик чуть приседает
-    const before = pose.takeoffAt - t;
-    if (before >= 0 && before < 80) squash += 0.14 * Math.sin((1 - before / 80) * Math.PI);
-    return squash;
-  }
-
   // ---------- Рисование ----------
 
   private mark(x: number, y: number, radius: number) {
@@ -467,7 +367,6 @@ export class WordBall {
   private clearDirty() {
     const d = this.dirty;
     if (d) this.ctx.clearRect(d[0] - 2, d[1] - 2, d[2] - d[0] + 4, d[3] - d[1] + 4);
-    else this.ctx.clearRect(0, 0, this.width, this.height);
     this.dirty = null;
   }
 
@@ -497,12 +396,12 @@ export class WordBall {
     const color = mix(this.tint, WHITE, 0.35);
     if (pose.ground >= 0) {
       this.glowSpot(pose.x, pose.y + r * 0.2, r * 2.6, r * 1.1, color, 0.42 * pose.alpha);
-    } else if (pose.target >= 0 && this.spot(pose.target)) {
-      const [landX] = this.rollRange(pose.target);
+    } else {
+      const anchor = pose.target >= 0 ? this.spot(pose.target) : null;
       const k = pose.progress * pose.progress;
-      this.glowSpot(
-        landX,
-        this.spot(pose.target)!.contact + r * 0.2,
+      if (anchor) this.glowSpot(
+        anchor.left + anchor.width / 2,
+        anchor.contact + r * 0.2,
         r * (1.4 + k),
         r * 0.6,
         color,
@@ -512,9 +411,10 @@ export class WordBall {
     ctx.restore();
   }
 
-  private drawTrail(pose: Pose, r: number, now: number) {
+  private drawTrail(pose: Pose, r: number, now: number, playing: boolean) {
     const centerY = pose.y - r;
-    this.trail.push({ x: pose.x, y: centerY, at: now });
+    const tail = this.trail.at(-1);
+    if (playing && (!tail || now - tail.at >= 9)) this.trail.push({ x: pose.x, y: centerY, at: now });
     while (this.trail.length && now - this.trail[0]!.at > 150) this.trail.shift();
     if (pose.ground >= 0 || this.trail.length < 2) return;
 
@@ -539,35 +439,21 @@ export class WordBall {
   private drawBall(pose: Pose, r: number, t: number) {
     const ctx = this.ctx;
     const color = this.tint;
-    const squash = this.squashAt(pose, t);
-
-    // Скорость для вытягивания в полёте
-    let stretch = 0;
-    let angle = 0;
-    if (pose.ground < 0) {
-      const ahead = this.pose(t + 12);
-      if (ahead) {
-        const vx = (ahead.x - pose.x) / 12;
-        const vy = (ahead.y - pose.y) / 12;
-        stretch = clamp((Math.hypot(vx, vy) / this.fontPx) * 6.5, 0, 0.3);
-        angle = Math.atan2(vy, vx);
-      }
-    }
-
+    const { vertical, axial, angle, lift } = ballPhysics(pose, t, this.fontPx, this.power);
+    const sin = Math.sin(angle), cos = Math.cos(angle);
+    // Area-preserving directional stretch composed with vertical squash.
+    const stretch = axial - 1 / axial;
+    const a = (1 / axial + stretch * cos * cos) / vertical;
+    const b = stretch * sin * cos * vertical;
+    const c = stretch * sin * cos / vertical;
+    const d = (1 / axial + stretch * sin * sin) * vertical;
+    // The bottom of the ellipse stays planted at the media contact point.
+    const centerY = pose.y - lift - r * Math.hypot(b, d);
     ctx.save();
     ctx.globalAlpha = pose.alpha;
-    ctx.translate(pose.x, pose.y);
-    if (pose.ground >= 0) {
-      // Сплющивание от точки касания
-      ctx.scale(1 + squash * 0.8, 1 - squash);
-      ctx.translate(0, -r);
-    } else {
-      ctx.translate(0, -r);
-      ctx.rotate(angle);
-      ctx.scale(1 + stretch, 1 - stretch * 0.55);
-      ctx.rotate(-angle);
-    }
-    this.mark(pose.x, pose.y - r, r * 3.6);
+    ctx.translate(pose.x, centerY);
+    ctx.transform(a, b, c, d, 0, 0);
+    this.mark(pose.x, centerY, r * 3.6);
 
     // Ореол
     ctx.globalCompositeOperation = "lighter";
@@ -596,10 +482,11 @@ export class WordBall {
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.clip();
-    const spin = pose.x / r + pose.y / (r * 3);
+    const spin = pose.x / r + (pose.y - this.viewportY) / (r * 3);
+    const cosine = Math.cos(spin), sine = Math.sin(spin);
     ctx.lineCap = "round";
-    this.drawBand(BAND_A, r, spin, rgba(WHITE, 0.82), 0.24);
-    this.drawBand(BAND_B, r, spin, rgba(mix(color, BLACK, 0.35), 0.75), 0.17);
+    this.drawBand(BAND_A, r, cosine, sine, rgba(WHITE, 0.82), 0.24);
+    this.drawBand(BAND_B, r, cosine, sine, rgba(mix(color, BLACK, 0.35), 0.75), 0.17);
 
     // Объём поверх полос: затемнение к краю
     const shade = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.2, 0, 0, r * 1.05);
@@ -637,13 +524,13 @@ export class WordBall {
     ctx.restore();
   }
 
-  private drawBand(points: Vec[], r: number, spin: number, color: string, width: number) {
+  private drawBand(points: Vec[], r: number, cosine: number, sine: number, color: string, width: number) {
     const ctx = this.ctx;
     const baseAlpha = ctx.globalAlpha;
     ctx.strokeStyle = color;
     let previous: Vec | null = null;
     for (const point of points) {
-      const p = rotate(rotate(point, TILT_AXIS, TILT_ANGLE), SPIN_AXIS, spin);
+      const p = rotate(point, SPIN_AXIS, cosine, sine);
       if (previous && previous[2] > -0.05 && p[2] > -0.05) {
         // У края шара полоса тоньше и гаснет: она уходит на обратную сторону
         const depth = clamp((previous[2] + p[2]) / 2, 0, 1);

@@ -23,16 +23,15 @@ const richsyncBody = JSON.stringify([
 ]);
 
 describe("Musixmatch Richsync", () => {
-  test("converts token offsets and splits multi-word chunks without overlaps", () => {
+  test("keeps supplied chunk onsets without inventing timestamps inside a phrase", () => {
     const lines = parseLrc(richsyncToLrc(richsyncBody)!).filter((line) => line.text);
     expect(lines).toHaveLength(2);
     expect(lines[0]!.text).toBe("Я вижу свет");
-    expect(lines[0]!.wordTimes!.map((word) => word.text)).toEqual(["Я", "вижу", "свет"]);
+    expect(lines[0]!.wordTimes!.map((word) => word.text)).toEqual(["Я", "вижу свет"]);
     expect(lines[0]!.wordTimes![0]!.t).toBe(10000);
-    expect(lines[0]!.wordTimes![0]!.end).toBe(10500);
-    expect(lines[0]!.wordTimes![1]!.end).toBe(11500);
-    expect(lines[0]!.wordTimes![2]!.end).toBe(12000);
-    expect(lines[1]!.wordTimes!.at(-1)!.end).toBe(15500);
+    expect(lines[0]!.wordTimes![1]!.t).toBe(10500);
+    expect(lines[0]!.wordTimes![1]!.end).toBeUndefined();
+    expect(lines[1]!.wordTimes!.at(-1)!.t).toBe(14700);
   });
 
   test("rejects malformed and incomplete richsync", () => {

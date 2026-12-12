@@ -54,7 +54,7 @@ export function liveAnalysers(): AnalyserNode[] {
       analysers.delete(context);
       continue;
     }
-    result.push(analyser);
+    if (context.state === "running") result.push(analyser);
   }
   return result;
 }

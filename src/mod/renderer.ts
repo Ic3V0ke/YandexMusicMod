@@ -1,5 +1,7 @@
 // Отвод звука для волн частот. Должен встать раньше, чем плеер приложения соберёт Web Audio граф
 import "./features/visualizer";
+import "./features/audio-lab";
+import "./features/transition-engine";
 
 import { initFetchInterceptor } from "~/mod/features/utils";
 
