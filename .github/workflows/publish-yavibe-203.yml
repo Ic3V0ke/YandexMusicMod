@@ -1,0 +1,42 @@
+name: Publish verified YAVIBE 2.0.3
+on:
+  push:
+    tags: [v2.0.3]
+permissions:
+  contents: write
+concurrency:
+  group: yavibe-release-v2-0-3
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Ic3V0ke/YandexMusicMod' && github.ref == 'refs/tags/v2.0.3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the pinned distribution and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=Ic3V0ke/YandexMusicMod
+          tag=v2.0.3
+          file=YAVIBE-Setup-2.0.3.exe
+          expect=8a431d0baaed4a97b795bbdf92f4f7452ce36caa731b170481c12378c79790a3
+          test "$GITHUB_REPOSITORY" = "$repo"
+          test "$GITHUB_REF" = refs/tags/$tag
+          test "$(gh api repos/$repo/releases/latest --jq .tag_name)" = v2.0.2.2
+          for asset in "$file" SHA256SUMS.txt RELEASE.md; do
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$repo/contents/$asset?ref=$GITHUB_SHA" > "$asset"
+          done
+          printf "%s  %s\n" "$expect" "$file" | sha256sum -c -
+          test "$(wc -l < SHA256SUMS.txt)" = 1
+          grep -Fx "$expect  $file" SHA256SUMS.txt
+          gh release create "$tag" --repo "$repo" --verify-tag --draft --title "YAVIBE 2.0.3" --notes-file RELEASE.md "$file" SHA256SUMS.txt
+          mkdir verify
+          gh release download "$tag" --repo "$repo" --dir verify -p "$file" -p SHA256SUMS.txt
+          (cd verify && sha256sum --check SHA256SUMS.txt)
+          test "$(sha256sum verify/$file | cut -d " " -f 1)" = "$expect"
+          test "$(gh api repos/$repo/releases/latest --jq .tag_name)" = v2.0.2.2
+          gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
+          test "$(gh api repos/$repo/releases/latest --jq .tag_name)" = "$tag"

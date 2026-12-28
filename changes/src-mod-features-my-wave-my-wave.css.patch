@@ -1,0 +1,30 @@
+diff --git a/src/mod/features/my-wave/my-wave.css b/src/mod/features/my-wave/my-wave.css
+--- a/src/mod/features/my-wave/my-wave.css
++++ b/src/mod/features/my-wave/my-wave.css
+@@ -17,4 +17,26 @@
+ }
+ 
++/* The desktop rail and title bar are already transparent. The native content
++   scroller and the Wave page, not the chrome, cut off their backdrop. Keep
++   controls in their native columns and only open the decorative paint area. */
++[data-yavibe-wave-atmosphere]:has([data-yavibe-wave-layout]) {
++  overflow: clip;
++}
++
++[data-yavibe-wave-atmosphere] :is([class^="Content_root__"], [class*=" Content_root__"],
++    [class^="Content_main__"], [class*=" Content_main__"]):has([data-yavibe-wave-layout]) {
++  overflow: visible;
++}
++
++[data-yavibe-wave-atmosphere] [data-yavibe-wave-layout]:not([data-yavibe-lyrics-stacked]):not([class*="VibePage_bigCardPanel_opened"]) {
++  overflow: visible;
++  /* The player / mobile navigation below the page keep their own surface. */
++  clip-path: inset(-100vh -100vw 0);
++}
++
++[data-yavibe-wave-atmosphere] [data-yavibe-sidebar="desktop"] {
++  z-index: 1;
++}
++
+ [data-yavibe-wave-layout] [data-test-id="VIBE_META"] {
+   --wave-grid-gutter-limit: max(0px, calc(100% - var(--wave-compact-player-width)));

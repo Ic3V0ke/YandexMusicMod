@@ -1,0 +1,139 @@
+diff --git a/src/mod/features/time-lab/rate.ts b/src/mod/features/time-lab/rate.ts
+--- a/src/mod/features/time-lab/rate.ts
++++ b/src/mod/features/time-lab/rate.ts
+@@ -1,23 +1,67 @@
+ export type PlaybackRate = { rate: number; preservePitch: boolean };
+ type MediaClock = PlaybackRate & { defaultRate: number };
+-type Binding = { restore: MediaClock; disconnect: () => void };
++type Binding = {
++  restore: MediaClock; disconnect: () => void; cancelRetirement?: () => void;
++  handoff?: { until: number; source: string; guarded: number };
++};
+ 
+ export class MediaRateController {
+   private readonly bindings = new Map<HTMLMediaElement, Binding>();
+   private target: PlaybackRate | undefined;
++  private yielded = new WeakMap<HTMLMediaElement, string>();
++
++  beginNavigation() {
++    for (const [element, binding] of this.bindings) {
++      // Only the same already-playing item may survive a view remount. No
++      // blanket interception of the player, other decks, or a different item.
++      if (element.paused === false && !element.ended) binding.handoff = {
++        until: performance.now() + 1200, source: element.currentSrc || element.src, guarded: 0,
++      };
++    }
++  }
+ 
+   update(elements: readonly HTMLMediaElement[], target: PlaybackRate | undefined) {
++    if (this.target?.rate !== target?.rate || this.target?.preservePitch !== target?.preservePitch) this.yielded = new WeakMap();
+     this.target = target;
+     for (const [element, binding] of this.bindings) {
+-      if (target && elements.includes(element)) continue;
+-      binding.disconnect();
+-      this.bindings.delete(element);
+-      this.set(element, binding.restore);
++      if (target && elements.includes(element)) {
++        binding.cancelRetirement?.();
++        binding.cancelRetirement = undefined;
++        continue;
++      }
++      // A replacement manager can initially expose an empty graph list while
++      // the outgoing deck is still audible. Retain that deck until it actually
++      // goes silent; a reused deck cancels this retirement on rebind.
++      if (target && element.paused === false && !element.ended) {
++        if (!binding.cancelRetirement) {
++          const retire = () => {
++            if (this.bindings.get(element) === binding && (element.paused || element.ended)) this.release(element, binding);
++          };
++          const timeout = setTimeout(() => {
++            if (this.bindings.get(element) === binding) this.release(element, binding);
++          }, 1200);
++          element.addEventListener("pause", retire);
++          element.addEventListener("ended", retire);
++          element.addEventListener("emptied", retire);
++          binding.cancelRetirement = () => {
++            clearTimeout(timeout);
++            element.removeEventListener("pause", retire);
++            element.removeEventListener("ended", retire);
++            element.removeEventListener("emptied", retire);
++          };
++        }
++        this.sync(element);
++        continue;
++      }
++      this.release(element, binding);
+     }
+     if (!target) return;
+     for (const element of elements) {
++      if (this.yielded.has(element) && this.yielded.get(element) === (element.currentSrc || element.src)) continue;
+       if (!this.bindings.has(element)) {
+         const sync = () => this.sync(element);
+         const restore = { rate: element.playbackRate, defaultRate: element.defaultPlaybackRate, preservePitch: element.preservesPitch };
++        const restoreDefault = this.guardStockReset(element, "defaultPlaybackRate");
++        const restoreRate = this.guardStockReset(element, "playbackRate");
+         element.addEventListener("loadstart", sync);
+         element.addEventListener("ratechange", sync);
+@@ -25,4 +69,6 @@ export class MediaRateController {
+           element.removeEventListener("loadstart", sync);
+           element.removeEventListener("ratechange", sync);
++          restoreDefault();
++          restoreRate();
+         } });
+       }
+@@ -31,4 +77,55 @@ export class MediaRateController {
+   }
+ 
++  private release(element: HTMLMediaElement, binding: Binding) {
++    binding.cancelRetirement?.();
++    binding.disconnect();
++    this.bindings.delete(element);
++    this.set(element, binding.restore);
++  }
++
++  /**
++   * ratechange runs after the decoder has already received a player's write.
++   * Coalesce one pair of remount defaults for the same continuing track; a
++   * normal or repeated native 1x takes precedence. No prototype mutation.
++   */
++  private guardStockReset(element: HTMLMediaElement, key: "defaultPlaybackRate" | "playbackRate"): () => void {
++    const own = Object.getOwnPropertyDescriptor(element, key);
++    if (own ? !own.configurable : !Object.isExtensible(element)) return () => {};
++    let descriptor = own;
++    for (let proto = Object.getPrototypeOf(element); !descriptor && proto; proto = Object.getPrototypeOf(proto)) {
++      descriptor = Object.getOwnPropertyDescriptor(proto, key);
++    }
++    const get = descriptor?.get, set = descriptor?.set;
++    // Non-native test doubles or a provider's locked accessor: preserve it.
++    // The existing ratechange/loadstart synchronization still applies there.
++    if (!get || !set) return () => {};
++    const controller = this;
++    const guarded = function (this: HTMLMediaElement, value: number) {
++      if (this === element && value === 1 && controller.target && controller.target.rate !== 1) {
++        const binding = controller.bindings.get(element), hold = binding?.handoff;
++        const source = element.currentSrc || element.src, bit = key === "playbackRate" ? 1 : 2;
++        if (hold && hold.until >= performance.now() && hold.source === source && !(hold.guarded & bit)) {
++          hold.guarded |= bit;
++          return;
++        }
++        if (binding) {
++          // A continuing command, changed item, or normal native 1x outside
++          // the view transition is not an initialization hiccup. Yield until
++          // the item or the actual Time Lab clock changes.
++          controller.yielded.set(element, source);
++          controller.release(element, binding);
++        }
++      }
++      set.call(this, value);
++    };
++    Object.defineProperty(element, key, { configurable: true, enumerable: own?.enumerable ?? false, get, set: guarded });
++    return () => {
++      const current = Object.getOwnPropertyDescriptor(element, key);
++      if (current?.set !== guarded || !current.configurable) return;
++      if (own) Object.defineProperty(element, key, own);
++      else Reflect.deleteProperty(element, key);
++    };
++  }
++
+   private sync(element: HTMLMediaElement) {
+     if (this.target) this.set(element, { ...this.target, defaultRate: this.target.rate });

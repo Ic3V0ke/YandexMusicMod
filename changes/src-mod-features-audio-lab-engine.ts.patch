@@ -1,0 +1,54 @@
+diff --git a/src/mod/features/audio-lab/engine.ts b/src/mod/features/audio-lab/engine.ts
+--- a/src/mod/features/audio-lab/engine.ts
++++ b/src/mod/features/audio-lab/engine.ts
+@@ -101,4 +101,16 @@ export class GraphRouter {
+   private graphs: readonly NativeGraph[] = [];
+   private metering = false;
++  private handoffTimer?: ReturnType<typeof setTimeout>;
++  private detachNavigation?: () => void;
++
++  beginModelHandoff(onExpire: () => void) {
++    clearTimeout(this.handoffTimer);
++    this.setMetering(false);
++    this.mediaRates.beginNavigation();
++    this.handoffTimer = setTimeout(() => {
++      onExpire();
++      this.route([], undefined, false, STOCK_POLICY);
++    }, 1200);
++  }
+ 
+   get sampleRate() {
+@@ -114,4 +126,18 @@ export class GraphRouter {
+ 
+   route(graphs: readonly NativeGraph[], preset: NativePreset | undefined, enabled: boolean, policy: AudioPolicy) {
++    clearTimeout(this.handoffTimer);
++    this.handoffTimer = undefined;
++    if (typeof window !== "undefined" && graphs.length && !this.detachNavigation) {
++      const navigation = (window as Window & { navigation?: EventTarget }).navigation;
++      const moving = () => this.mediaRates.beginNavigation();
++      const closing = () => this.route([], undefined, false, STOCK_POLICY);
++      navigation?.addEventListener("navigate", moving);
++      window.addEventListener("pagehide", closing);
++      this.detachNavigation = () => {
++        navigation?.removeEventListener("navigate", moving);
++        window.removeEventListener("pagehide", closing);
++        this.detachNavigation = undefined;
++      };
++    } else if (!graphs.length) this.detachNavigation?.();
+     if (graphs !== this.graphs) {
+       for (const graph of this.graphs) {
+@@ -130,9 +156,13 @@ export class GraphRouter {
+     const phase = this.orbitPhase();
+     this.graphs = graphs;
+-    this.mediaRates.update(graphs.flatMap(({ audioElement }) => audioElement ? [audioElement] : []), policy.clock);
++    this.setMediaClock(policy.clock);
+     const sound = enabled && preset ? { ...toSound(preset), shape: policy.shape } : FLAT;
+     for (const graph of graphs) this.routeGraph(graph, sound, policy, phase);
+   }
+ 
++  setMediaClock(clock: PlaybackRate | undefined) {
++    this.mediaRates.update(this.graphs.flatMap(({ audioElement }) => audioElement ? [audioElement] : []), clock);
++  }
++
+   setMetering(enabled: boolean) {
+     this.metering = enabled;

@@ -1,0 +1,33 @@
+'use strict';
+// Build an incremental release for already-installed, matched YAVIBE archives.
+// Only owned compiled fragments, owned CSS, our version strings and derived
+// map/header numeric metadata go in the distributed payload. No vendor app.
+const fs=require('node:fs'),path=require('node:path'),c=require('node:crypto'),a=require('asar'),assert=require('node:assert/strict');
+const {adaptJS,byteEdits,hash}=require('./scoped-bundle.cjs'), {buildDelta}=require('./asar-delta.cjs'),ts=require('typescript');
+const root=path.join(__dirname,'../..');
+const versions={
+ '2.0.2.2':['dec16-together-auto/resources','562a40cd6415f5d902e565c8eaf7f5ee42518d24fe33ae292222a1aa32e51141'],
+ '2.0.2.1':['dec16-together-2021/resources','f5a07020e01086f75ec6b3a70b1a2941ff4d3321147dab3191120c40a82dd427'],
+ '2.0.2':['dec16-release-202-fixed/verified-payload/resources','2bfc430cbcf01ad6a873f757644337e030c7bf45309a6f1c1203a57a0139e4fb'],
+ '2.0.1':['phase13/resources','4eee78cf1ad45979fdded96c2abfe2f8a302ee25bb693cb2a13c0449472b1182'],
+ '2.0.0':['phase12/release-2.0.0-local/resources','9b9b77fbbe4542198214093d5501240420ed1a6b1f140f60795ff0d816c28288']};
+const fingerprint={'audio-lab/index.ts:bindModel':'9f8007b9f5','audio-lab/engine.ts:GraphRouter':'d5d56d84e2','time-lab/rate.ts:MediaRateController':'15aaed2e19','visualizer/index.ts:measureScene':'8ba56a7c07','visualizer/index.ts:anchorPosition':'3358538a8a','visualizer/spectrum.ts:Spectrum':'9271730d51'};
+function checkCompatible(sm){for(const [key,expected] of Object.entries(fingerprint)){const [file,name]=key.split(':'),ix=sm.sources.findIndex(s=>s.endsWith('/features/'+file));assert(ix>=0,key);const sf=ts.createSourceFile('own.ts',sm.sourcesContent[ix],ts.ScriptTarget.Latest,true);const hits=[];const visit=n=>{if(n.name?.text===name&&(ts.isFunctionDeclaration(n)||ts.isClassDeclaration(n)||ts.isVariableDeclaration(n)))hits.push(hash(n.getText().replace(/\r/g,'')).slice(0,10));ts.forEachChild(n,visit)};visit(sf);assert.deepEqual(hits,[expected],key);}}
+function checkArchiveHash(file,want){const h=c.createHash('sha256'),fd=fs.openSync(file,'r'),buf=Buffer.alloc(1024*1024);try{let n;while((n=fs.readSync(fd,buf,0,buf.length,null))>0)h.update(buf.subarray(0,n));}finally{fs.closeSync(fd);}assert.equal(h.digest('hex'),want,'official compatible root SHA');}
+const js='app/yandexMusicMod/renderer.js',map=js+'.map',css='app/yandexMusicMod/renderer.css',label='app/_next/static/chunks/3902-2df7590650870952.js';
+function get(aPath,n){return a.extractFile(aPath,path.normalize(n));}
+function apply(b,es){let p=0,parts=[];for(const e of es){assert(e.at>=p&&e.end>=e.at);parts.push(b.subarray(p,e.at),e.data);p=e.end;}parts.push(b.subarray(p));return Buffer.concat(parts);}
+function only(text,val){const pos=text.indexOf(val);assert(pos>=0&&pos===text.lastIndexOf(val),'unique known version field');return pos;}
+function replaceField(text,name,old,now){const p=only(text,name+old)+name.length;return byteEdits(text,[{start:p,end:p+old.length,text:now,kind:'metadata'}]);}
+function coalesce(xs){return xs.reduce((z,x)=>{const last=z.at(-1);if(last&&last.at===last.end&&last.at===x.at){last.end=x.end;last.data=Buffer.concat([last.data,x.data]);}else z.push({...x});return z;},[]);}
+function cssRelease(){const text=fs.readFileSync(path.join(root,'src/mod/features/my-wave/my-wave.css'),'utf8');const from=only(text,'/* The desktop rail and title bar');const to=text.indexOf('[data-yavibe-wave-layout] [data-test-id="VIBE_META"]',from);assert(to>from&&to-from<3000);return '\n'+text.slice(from,to)+'\n';}
+function makeOne(v,pair,out){const [dir,expected]=pair,local=path.join(root,'.versions/5.130.1',dir,'app.asar');checkArchiveHash(local,expected);const baseJs=get(local,js).toString('utf8'),mapText=get(local,map).toString('utf8'),raw=JSON.parse(mapText),PK=get(local,'package.json').toString('utf8');assert.equal(JSON.parse(PK).yavibeVersion,v);checkCompatible(raw);const candidate=adaptJS(baseJs,raw,{version:v}),e=new Map();const cssBuffer=get(local,css);assert(cssBuffer.includes('data-yavibe-wave-atmosphere'));e.set(css,[{at:cssBuffer.length,end:cssBuffer.length,data:Buffer.from(cssRelease())}]);e.set(js,coalesce(candidate.jsEdits));assert(apply(Buffer.from(baseJs),e.get(js)).equals(Buffer.from(candidate.patched)));
+const encoded=JSON.stringify(raw.mappings),at=only(mapText,encoded);assert(/^[A-Za-z0-9+/;,]*$/.test(candidate.mapping));e.set(map,byteEdits(mapText,[{start:at+1,end:at+encoded.length-1,text:candidate.mapping,kind:'map-metadata'}]));
+e.set('package.json',replaceField(PK,'"yavibeVersion": "',v,'2.0.3'));
+if(v==='2.0.2.1'||v==='2.0.2.2'){const text=get(local,label).toString('utf8');e.set(label,replaceField(text,'age: b } = (0, v.A)(),\n            O = "',v,'2.0.3'));}
+const d=path.join(out,v);fs.mkdirSync(d,{recursive:false});const target=path.join(d,'app.asar');const r=buildDelta(local,target,e);assert.equal(r.oldSha,expected);const evidence={version:v,oldSha:r.oldSha,newSha:r.newSha,oldSize:r.oldSize,newSize:r.newSize,files:[...e.keys()],fragments:candidate.log.map(x=>x.kind)};
+for(const [n,edits] of e){const wanted=apply(get(local,n),edits);assert(get(target,n).equals(wanted),n);}
+const oldHeader=a.getRawHeader(local).header,newHeader=a.getRawHeader(target).header;let matched=0;
+function audit(oldTree,newTree,dir=''){assert.deepEqual(Object.keys(oldTree),Object.keys(newTree));for(const [nm,ov] of Object.entries(oldTree)){const nv=newTree[nm],key=dir+nm;if(ov.files){audit(ov.files,nv.files,key+'/');continue;}if(e.has(key))continue;const old={...ov},next={...nv};delete old.offset;delete next.offset;assert.deepEqual(old,next,'untouched archive node '+key);matched++;}}audit(oldHeader.files,newHeader.files);evidence.unchangedEntries=matched;assert.equal(JSON.parse(get(target,'package.json')).yavibeVersion,'2.0.3');fs.writeFileSync(path.join(d,'report.json'),JSON.stringify(evidence,null,2),{flag:'wx'});fs.writeFileSync(path.join(d,'delta.json'),JSON.stringify(r),{flag:'wx'});console.log(JSON.stringify(evidence));return r;}
+if(require.main===module){const out=process.argv[2];assert(out&&path.isAbsolute(out)&&fs.statSync(out).isDirectory());const wanted=process.argv.slice(3);const keys=wanted.length?wanted:Object.keys(versions);const result=[];for(const k of keys){assert(versions[k]);result.push(makeOne(k,versions[k],out));}fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({versions:result}),{flag:'wx'});}
+module.exports={makeOne,versions,cssRelease};

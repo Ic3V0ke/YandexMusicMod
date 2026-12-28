@@ -1,0 +1,24 @@
+diff --git a/src/mod/features/audio-lab/index.ts b/src/mod/features/audio-lab/index.ts
+--- a/src/mod/features/audio-lab/index.ts
++++ b/src/mod/features/audio-lab/index.ts
+@@ -114,4 +114,5 @@ function readModel(current: NativeModel): AudioPolicy {
+ function bindModel(current: NativeModel, presets: readonly NativePreset[], customId: string) {
+   model = current;
++  if (!current.isAvailable) router.route([], undefined, false, STOCK_POLICY);
+   nativeCustomId = customId;
+   publish({ available: loaded && current.isAvailable, classics: presets.filter(({ id }) => id !== customId) });
+@@ -123,7 +124,11 @@ function bindModel(current: NativeModel, presets: readonly NativePreset[], custo
+     expected = undefined;
+     graphManager = undefined;
+-    latestApply = undefined;
+-    router.setMetering(false);
+-    router.route([], undefined, false, STOCK_POLICY);
++    // A route can unmount the layout model before the next view binds, while
++    // the native playback graphs are unchanged and their audio is still live.
++    // Retain an eligible graph briefly, not indefinitely after a real exit.
++    // A deliberate profile change during that gap must still take effect.
++    const betweenViews = () => router.setMediaClock(timeLab.getProcessing().clock);
++    latestApply = betweenViews;
++    router.beginModelHandoff(() => { if (latestApply === betweenViews) latestApply = undefined; });
+     publish({ available: false });
+   };

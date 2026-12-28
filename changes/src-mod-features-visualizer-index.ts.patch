@@ -1,0 +1,30 @@
+diff --git a/src/mod/features/visualizer/index.ts b/src/mod/features/visualizer/index.ts
+--- a/src/mod/features/visualizer/index.ts
++++ b/src/mod/features/visualizer/index.ts
+@@ -61,5 +61,6 @@ const sceneSize = new ResizeObserver(() => {
+   start();
+ });
+-const anchorPosition = new MutationObserver(() => {
++const anchorPosition = new MutationObserver((records) => {
++  if (records.some(({ attributeName }) => attributeName === "data-yavibe-wave-layout" || attributeName === "data-yavibe-lyrics-stacked")) layout = null;
+   anchorChanged = true;
+   start();
+@@ -171,8 +172,14 @@ function measureScene(place: NonNullable<typeof view>, output: HTMLCanvasElement
+   const radius = (place.button?.offsetWidth ?? 0) / 2;
+ 
+-  const width = Math.max(1, Math.round(metaRect.width));
+-  const height = Math.max(1, Math.round(metaRect.height));
+-  output.style.left = `${metaRect.left - entityRect.left}px`;
+-  output.style.top = `${metaRect.top - entityRect.top}px`;
++  // The passive canvas covers the same viewport as the native Wave shader.
++  // Ring alignment still uses its rendered bounds and the actual button.
++  const chrome = place.meta.closest("[data-yavibe-wave-atmosphere]") && waveRoot?.hasAttribute("data-yavibe-wave-layout") &&
++    !waveRoot.hasAttribute("data-yavibe-lyrics-stacked");
++  const left = chrome ? 0 : metaRect.left;
++  const top = chrome ? 0 : metaRect.top;
++  const width = Math.max(1, Math.round(chrome ? document.documentElement.clientWidth : metaRect.width));
++  const height = Math.max(1, Math.round(chrome ? Math.min(document.documentElement.clientHeight, metaRect.bottom) : metaRect.height));
++  output.style.left = `${left - entityRect.left}px`;
++  output.style.top = `${top - entityRect.top}px`;
+   output.style.width = `${width}px`;
+   output.style.height = `${height}px`;

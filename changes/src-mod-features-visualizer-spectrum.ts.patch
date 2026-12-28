@@ -1,0 +1,37 @@
+diff --git a/src/mod/features/visualizer/spectrum.ts b/src/mod/features/visualizer/spectrum.ts
+--- a/src/mod/features/visualizer/spectrum.ts
++++ b/src/mod/features/visualizer/spectrum.ts
+@@ -91,11 +91,19 @@ export class Spectrum {
+       if (sampleRate !== this.sampleRate) this.setup(sampleRate);
+ 
+-      this.merged.fill(-Infinity);
+-      for (const analyser of analysers) {
+-        if (analyser.frequencyBinCount !== this.raw.length) continue;
+-        analyser.getFloatFrequencyData(this.raw);
+-        for (let i = 0; i < this.raw.length; i++) {
+-          const v = this.raw[i]!;
+-          if (v > this.merged[i]!) this.merged[i] = v;
++      // The common single-source case already contains the complete visual spectrum.
++      // Extra contexts still contribute their per-bin maxima during crossfades.
++      const single = analysers.length === 1 && analysers[0]!.frequencyBinCount === this.raw.length;
++      const bins = single ? this.raw : this.merged;
++      if (single) {
++        analysers[0]!.getFloatFrequencyData(bins);
++      } else {
++        bins.fill(-Infinity);
++        for (const analyser of analysers) {
++          if (analyser.frequencyBinCount !== this.raw.length) continue;
++          analyser.getFloatFrequencyData(this.raw);
++          for (let i = 0; i < this.raw.length; i++) {
++            const v = this.raw[i]!;
++            if (v > bins[i]!) bins[i] = v;
++          }
+         }
+       }
+@@ -106,5 +114,5 @@ export class Spectrum {
+         // Пик в полосе выглядит живее среднего
+         let peak = -Infinity;
+-        for (let i = from; i <= to; i++) if (this.merged[i]! > peak) peak = this.merged[i]!;
++        for (let i = from; i <= to; i++) if (bins[i]! > peak) peak = bins[i]!;
+         const db = Number.isFinite(peak) ? peak + this.tilt[b]! : -160;
+         this.bandValues[b] = db;
